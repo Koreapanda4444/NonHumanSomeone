@@ -1,0 +1,25 @@
+# Optional voice
+
+Voice is off by default. Install FFmpeg on the server, then configure
+VOICE_ENABLED=true and separate STT_API_KEY, STT_MODEL, TTS_API_KEY, TTS_MODEL and
+TTS_VOICE settings. Models and preset voices are explicit, never guessed. No voice
+cloning is offered. Transcription uses the file transcription endpoint. New speech
+output uses the OpenAI Realtime WebSocket protocol rather than a deprecated TTS
+endpoint. Verify the configured model and preset with your account before use.
+
+[Transcription](https://developers.openai.com/api/docs/guides/speech-to-text) ·
+[Speech generation](https://developers.openai.com/api/docs/guides/text-to-speech)
+
+Web recording starts only on a microphone button click and shows recording,
+stop, cancel and transcription states. Transcripts enter the draft; the user
+reviews and sends them. Playback is labeled AI voice and can be stopped.
+
+Uploads are limited to 5 MiB and decoded in memory. FFmpeg limits decoded PCM to
+60 seconds and the decode process to 10 seconds, independently of browser claims.
+Default daily recognition and synthesis budget is 600 audio seconds. Raw recordings
+and generated playback buffers are not retained as media or conversation history.
+Usage contains duration and result category only. A text message is stored only
+when sent through the normal conversation flow.
+
+A mock provider or a WAV fixture does not verify a real microphone, audio device,
+model access, network speech quality or Discord voice connectivity.
