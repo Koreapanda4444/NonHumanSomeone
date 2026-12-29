@@ -1,10 +1,11 @@
-import {resolve} from 'node:path';import {registerDevices} from './devices.js';import {registerAdmin} from './admin.js';import {registerLinks} from './links.js';import {registerFeatures} from './features.js';import {registerRooms} from './rooms.js';import express,{type Request,type Response,type NextFunction} from 'express';import {z} from 'zod';import type {Repository} from '../../../packages/core/src/ports.js';import type {Engine} from '../../../packages/core/src/engine.js';import {Auth,type User} from './auth.js';
+import {resolve} from 'node:path';import {registerInstagram} from './instagram.js';import {registerDevices} from './devices.js';import {registerAdmin} from './admin.js';import {registerLinks} from './links.js';import {registerFeatures} from './features.js';import {registerRooms} from './rooms.js';import express,{type Request,type Response,type NextFunction} from 'express';import {z} from 'zod';import type {Repository} from '../../../packages/core/src/ports.js';import type {Engine} from '../../../packages/core/src/engine.js';import {Auth,type User} from './auth.js';
 declare global {namespace Express {interface Request {user?:User;sessionId?:string;}}}
 export class ApiError extends Error {constructor(readonly status:number,message:string){super(message);}}
 export const owner=(req:Request,_res:Response,next:NextFunction)=>req.user?.role==='owner'?next():next(new ApiError(403,'Owner required'));
-export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;}
+export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;instagram?:import('../../../packages/adapters/src/instagram/webhook.js').InstagramWebhook;}
 export function createApp(deps:AppDependencies){const {store,engine}=deps;const now=deps.now??(()=>Date.now());const auth=new Auth(store,deps.setupToken,now);const app=express();app.disable('x-powered-by');
  app.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});next();});
+ registerInstagram(app,deps);
  app.use(express.json({limit:'1mb'}));
  app.get('/health',(_req,res)=>res.json({ok:true,service:'NHS Engine'}));app.get('/ready',(_req,res)=>res.json({ok:true}));
  const raw=(req:Request)=>req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('nhs='))?.slice(4);
