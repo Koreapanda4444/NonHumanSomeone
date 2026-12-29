@@ -13,7 +13,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/apps/server/src/main.js",
-    "console": "tsx apps/console/src/main.ts",
+    "console": "node --import tsx apps/console/src/main.ts",
     "lint": "tsc -p tsconfig.json --noEmit && node scripts/check.mjs",
     "test": "node scripts/test.mjs"
   },
