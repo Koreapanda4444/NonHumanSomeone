@@ -1,14 +1,4 @@
-import express from 'express';
-import { pathToFileURL } from 'node:url';
-import { loadConfig } from './config.js';
-import { Lifecycle } from './lifecycle.js';
-export function start(){
- const config=loadConfig();const lifecycle=new Lifecycle();const app=express();
- app.get('/health',(_req,res)=>res.json({ok:true,service:'NHS Engine'}));
- app.get('/ready',(_req,res)=>res.json({ok:!lifecycle.abort.signal.aborted,provider:config.provider,platformErrors:config.errors}));
- const server=app.listen(config.PORT,config.HOST);
- lifecycle.onClose(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));
- for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>void lifecycle.stop());
- return {app,server,lifecycle};
-}
+import {pathToFileURL} from 'node:url';import {join} from 'node:path';import {mkdirSync,existsSync,readFileSync,writeFileSync} from 'node:fs';import {randomBytes} from 'node:crypto';
+import {loadConfig} from './config.js';import {Lifecycle} from './lifecycle.js';import {createApp} from './app.js';import {SqliteRepository} from '../../../packages/storage/src/index.js';import {Engine} from '../../../packages/core/src/engine.js';import {createProvider} from '../../../packages/providers/src/index.js';import {GovernedProvider} from '../../../packages/providers/src/governance.js';
+export function start(){const config=loadConfig(),lifecycle=new Lifecycle();mkdirSync(config.DATA_DIR,{recursive:true,mode:0o700});const setupFile=join(config.DATA_DIR,'bootstrap-code');if(!existsSync(setupFile))writeFileSync(setupFile,randomBytes(32).toString('base64url'),{mode:0o600});const store=new SqliteRepository(join(config.DATA_DIR,'nhs.sqlite'));const engine=new Engine(store,new GovernedProvider(createProvider(config),store,config.DAILY_CALLS),undefined,{historyLimit:config.HISTORY_LIMIT,ttlDays:config.MEMORY_TTL_DAYS});const {app}=createApp({store,engine,setupToken:readFileSync(setupFile,'utf8'),origin:process.env.WEB_ORIGIN??`http://${config.HOST}:${config.PORT}`});const server=app.listen(config.PORT,config.HOST);lifecycle.onClose(()=>store.close());lifecycle.onClose(async()=>{await engine.inbox.queue.drain();engine.clearTemporary();});lifecycle.onClose(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>void lifecycle.stop());return {app,server,lifecycle,engine,store};}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)start();
