@@ -37,6 +37,8 @@ export interface Turn extends Message {
   attachmentIds?: string[];
   confirmation?: { kind: 'image'; text: string };
   regeneratedFrom?: string;
+  imported?: boolean;
+  timestampPrecision?: 'record';
 }
 export class Engine {
   private stopped = false;

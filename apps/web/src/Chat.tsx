@@ -14,6 +14,8 @@ export interface Turn {
   replyTo?: string;
   reasonCode?: string;
   regeneratedFrom?: string;
+  imported?: boolean;
+  timestampPrecision?: 'record';
   actorId?: string;
   confirmation?: { kind: 'image'; text: string };
   attachments?: { id: string; mime: string; name: string }[];
@@ -231,6 +233,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
               </div>
             )}
             {t.regeneratedFrom && <span className="badge">다시 생성한 답변</span>}
+            {t.imported && (
+              <span className="badge">
+                이전 자료 · 시각은 기록 단위 · 전송 {t.status === 'sent' ? '확인' : '미검증'}
+              </span>
+            )}
             {t.text && <div className="message-body">{t.text}</div>}
             {t.attachments?.map((file) => (
               <div className="attachment" key={file.id}>

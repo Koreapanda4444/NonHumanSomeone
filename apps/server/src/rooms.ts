@@ -111,7 +111,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
         .filter((t) => !t.deleted && t.expiresAt > now())
         .map((t) => ({
           ...t,
-          text: t.role === 'assistant' && t.status !== 'sent' ? '' : t.text,
+          text: t.role === 'assistant' && t.status !== 'sent' && !t.imported ? '' : t.text,
           attachments: (t.attachmentIds ?? []).map((id) => {
             try {
               return (
