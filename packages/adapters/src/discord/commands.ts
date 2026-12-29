@@ -1,0 +1,25 @@
+import {randomUUID} from 'node:crypto';import type {Engine} from '../../../core/src/engine.js';import {CharacterCatalog} from '../../../core/src/characters.js';import {MemoryService,type Memory} from '../../../core/src/memory.js';import {Links} from '../../../core/src/links.js';import {actorFor,scopeFor} from '../../../core/src/scopes.js';import type {Style} from '../../../core/src/style.js';import {discordEvent,type DiscordInput,type DiscordPolicy} from './adapter.js';
+export interface Command {name:string;args:string[];}
+export function parseCommand(text:string):Command|undefined{if(!text.trim().startsWith('!'))return;const [name,...args]=text.trim().slice(1).split(/\s+/);return name?{name:name.toLowerCase(),args}:undefined;}
+export const slashCommand=(name:string,args=''):Command=>({name:name.toLowerCase(),args:args.trim()?args.trim().split(/\s+/):[]});
+export function commandAdmin(input:DiscordInput,policy:DiscordPolicy){return policy.admins.has(input.senderId)||(input.roles??[]).some(r=>policy.adminRoles.has(r));}
+export class DiscordCommands {
+ constructor(readonly engine:Engine,readonly policy:DiscordPolicy){}
+ async execute(input:DiscordInput,command:Command){const event=discordEvent(input,this.engine.clock.now());const result=await this.engine.inbox.receive({...event,text:command.name==='link'?'[account verification]':event.text},async()=>this.run(input,command));return result;}
+ private run(input:DiscordInput,command:Command){const {store}=this.engine;const event=discordEvent(input,this.engine.clock.now()),room=this.engine.roomFor(event),actorId=actorFor(store,event),now=this.engine.clock.now();const [arg,second]=command.args;const admin=commandAdmin(input,this.policy);const read=new Set(['help','status']);if(!read.has(command.name)&&command.name!=='link'&&command.name!=='memory'&&command.name!=='reset'&&!admin)return '관리자를 먼저 지정해야 이 명령을 사용할 수 있어.';
+  if(command.name==='help')return '!status · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+  if(command.name==='status')return `provider: ${this.engine.provider.name}\ncharacter: ${room.characterId}\nrevision: ${room.revision}\nreply style: ${store.get<{id:string;value:Partial<Style>}>('settings','room-style:'+room.id)?.value.length??'normal'}\nmemory ttl days: 30\nmessages: ${this.engine.turns(room.id).filter(t=>!t.deleted&&t.segment===room.segment).length}`;
+  if(command.name==='link'){if(input.guildId)return '계정 연결은 본인 DM에서만 확인할 수 있어.';if(!arg)return '!link CODE';try{new Links(store).verify(arg,event,now);return 'DM 소유 확인이 끝났어. 웹에서 대상 계정을 확인해줘. 기억 공유는 별도 설정이야.';}catch{return '연결 코드가 잘못되었거나 만료되었어.';}}
+  if(command.name==='memory'||command.name==='reset'){
+   if(input.guildId){if(command.name==='reset'&&admin){store.put('rooms',{...room,segment:randomUUID(),policyVersion:room.policyVersion+1});return '이 공동 대화의 새 구간을 시작했어. 이전 기록은 보존돼.';}return '개인 기억 관리는 DM 또는 웹에서 해줘.';}
+   if(command.name==='reset'||arg==='reset'||arg==='clear'){const service=new MemoryService(store);for(const m of store.list<Memory>('memories').filter(m=>m.ownerId===actorId&&m.scopeId===scopeFor(room)&&m.status!=='deleted'))service.delete({actorId,room,now,cap:room.rating},m.id);const current=store.get<typeof room>('rooms',room.id)!;store.put('rooms',{...current,segment:randomUUID(),policyVersion:current.policyVersion+1});return '이 개인 대화의 기억과 문맥을 초기화했어.';}
+   return `개인 기억: ${store.list<Memory>('memories').filter(m=>m.ownerId===actorId&&m.scopeId===scopeFor(room)&&m.status==='approved').length}건 · 만료 기본 90일`;
+  }
+  if(!input.guildId)return '서버 설정은 허용된 Discord 서버 채널에서 바꿔줘.';
+  if(command.name==='server'){const key='discord-guild:'+input.guildId;const old=store.get<{id:string;disabled?:boolean}>('settings',key);if(arg==='off'||arg==='on')store.put('settings',{...old,id:key,disabled:arg==='off'});return `서버 답장: ${(arg==='off'||(arg!=='on'&&old?.disabled))?'중지':'사용'}`;}
+  if(command.name==='style'){if(!['short','normal','rich'].includes(arg??''))return '!style short|normal|rich';const key='room-style:'+room.id;store.put('settings',{id:key,value:{...store.get<{id:string;value:Partial<Style>}>('settings',key)?.value,length:arg}});return `답장 길이: ${arg}`;}
+  if(command.name==='image'){if(!['on','off'].includes(arg??''))return '!image on|off';store.put('settings',{id:'image-enabled:'+room.id,value:arg==='on'});return `이미지 생성: ${arg}`;}
+  if(command.name==='persona'){const suffix=arg?.match(/^(.*)-(up|same|down)$/);const id=suffix?.[1]??arg,relation=second??suffix?.[2]??'same';if(!id||!['up','same','down'].includes(relation)||command.args.length>2)return '!persona ID up|same|down';try{new CharacterCatalog(store).bind(room.id,id);const key='room-style:'+room.id;store.put('settings',{id:key,value:{...store.get<{id:string;value:Partial<Style>}>('settings',key)?.value,relation}});return `캐릭터: ${id} · 관계: ${relation}`;}catch{return '활성 캐릭터 ID와 관계 설정을 확인해줘.';}}
+  return '알 수 없는 명령이야. !help';
+ }
+}
