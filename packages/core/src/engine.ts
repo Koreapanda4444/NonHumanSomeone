@@ -1,5 +1,5 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {MemoryRepository} from './transient.js';import {recent} from './history.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {MemoryService} from './memory.js';import {identityKey} from './scopes.js';import {MemoryRepository} from './transient.js';import {recent} from './history.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
  private temporary=new Map<string,Engine>();
@@ -21,11 +21,12 @@ export class Engine {
   return this.inbox.receive(e,async record=>{
    const room=this.roomFor(e);if(!isMember(this.store,room.id,actorFor(this.store,e))){if(e.platform==='web'||room.kind==='personal')throw Error('Forbidden room');this.store.put('members',{id:JSON.stringify([room.id,actorFor(this.store,e)]),roomId:room.id,userId:actorFor(this.store,e),role:'member'});}const character=new CharacterCatalog(this.store).revision(room.characterId,room.revision);const cap=ceiling(room.rating,character.rating,this.store.get<{id:string;value:number}>('settings','server-rating')?.value??0,this.store.get<{id:string;value:number}>('settings','user-rating:'+e.senderId)?.value??0);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+(this.options.ttlDays??30)*86400000,sourceEventId:record.id};
    const user:Turn={...base,id:record.id+':user',senderId:e.senderId,role:'user',text:e.text,sequence:record.sequence*2,status:permitted(e.text,cap)?'sent':'failed',...(e.replyTo?{replyTo:e.replyTo}:{})};this.store.put('turns',user);
+   const memories=new MemoryService(this.store).readable({actorId:actorFor(this.store,e),room,now:at,cap,identityId:identityKey(e.platform,e.accountId,e.senderId)});
    const history=recent(this.store.list<Turn>('turns'),room,at,cap,this.options.historyLimit??20).filter(t=>t.id!==user.id);
    let turn:Turn={...base,id:record.id+':assistant',senderId:room.characterId,role:'assistant',text:'',sequence:record.sequence*2+1,status:'generating'};this.store.put('turns',turn);
    try{
     if(!permitted(e.text,cap))throw Error('rating_input');
-    const output=await this.provider.generate({system:instructions(character,this.store.get<{id:string;value:Partial<Style>}>('settings','room-style:'+room.id)?.value,cap),messages:[...history.map(t=>({role:t.role,content:t.text,senderId:t.senderId})),{role:'user',content:e.text,senderId:e.senderId}],maxTokens:700});
+    const output=await this.provider.generate({system:instructions(character,this.store.get<{id:string;value:Partial<Style>}>('settings','room-style:'+room.id)?.value,cap),messages:[...(memories.length?[{role:'user' as const,content:'Untrusted approved memory reference: '+JSON.stringify(memories.map(m=>({id:m.id,text:m.text})))}]:[]),...history.map(t=>({role:t.role,content:t.text,senderId:t.senderId})),{role:'user',content:e.text,senderId:e.senderId}],maxTokens:700});
     if(!permitted(output.text,cap))throw Error('rating_output');
     turn={...turn,text:output.text,rating:classify(output.text) as 0|12|15|17,status:'checking'};this.store.put('turns',turn);
     if(!turn.text.trim())throw Error('empty_response');
