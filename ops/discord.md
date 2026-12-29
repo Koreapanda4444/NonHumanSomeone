@@ -1,0 +1,32 @@
+# Discord activation and rollback
+
+Use a separate application and bot token for the first test. Leave the existing
+bot and its data untouched. Do not enable both consumers for the same production
+channel. Start with TEXT_PROVIDER=mock and a separate DATA_DIR.
+
+Set DISCORD_ENABLED=true, DISCORD_BOT_TOKEN, DISCORD_ALLOWED_GUILDS,
+DISCORD_ALLOWED_CHANNELS, DISCORD_ALLOWED_DM_USERS and DISCORD_ADMINS or
+DISCORD_ADMIN_ROLES. Empty target lists deny access; empty admin lists deny changes.
+Enable the Message Content intent in the Discord developer portal. Grant only
+view, send, read history and optional reaction/attachment permissions in the test
+channel. Thread permissions are separate. See the official
+[Gateway](https://docs.discord.com/developers/events/gateway) and
+[Message](https://docs.discord.com/developers/resources/message) contracts.
+
+Run npm test for synthetic DM, channel, thread, role, link and delivery checks.
+For an authorized live trial, start the app and send a DM, a channel mention and
+an unmentioned message. Check !status, !server off/on and an unauthorized command.
+Issue a link in Web, verify !link CODE in DM, and confirm the exact account in Web.
+Verify no memory is shared until one specific grant is enabled. Revoke it while
+a reply is pending; the pending reply must not be delivered.
+
+If slash commands are needed, explicitly run npm run discord:register with
+DISCORD_REGISTER_COMMANDS=true and only the designated test guilds. This changes
+the test application's guild commands. Registration is never automatic at startup.
+
+Record the tested app, scopes, commands, delivery IDs and outcomes in a private
+operator record. Never commit tokens, real account IDs or message bodies.
+Without a live test account, report live round trips as unverified.
+
+Stop with SIGTERM, disable DISCORD_ENABLED and reconcile unknown deliveries
+before another start. Re-enable the old bot only after the new consumer has stopped.
