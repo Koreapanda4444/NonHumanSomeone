@@ -1,0 +1,21 @@
+import {randomUUID} from 'node:crypto';import type {Repository} from '../../core/src/ports.js';import type {TextProvider,ModelInput,ModelOutput,Clock} from '../../core/src/types.js';import {systemClock} from '../../core/src/types.js';import {ProviderError} from './http.js';
+export interface Usage {id:string;provider:string;at:number;tokens:number;status:'reserved'|'success'|'failed';category?:string;}
+export const incomplete=(text:string)=>/(?:[,;:]|(?:는데|해서|그러니까|싶고)|(?:\s|^)(?:나|너무|진짜))$/.test(text.trim());
+export class GovernedProvider implements TextProvider {
+ readonly name:string;
+ constructor(private provider:TextProvider,private store:Repository,private dailyCalls=100,private clock:Clock=systemClock,private wait:(ms:number)=>Promise<void>=ms=>new Promise(r=>setTimeout(r,ms))){this.name=provider.name;}
+ async generate(input:ModelInput):Promise<ModelOutput>{let repair=false;let request=input;
+  for(let attempt=0;attempt<3;attempt++){
+   input.signal?.throwIfAborted();const at=this.clock.now();const start=new Date(at).setUTCHours(0,0,0,0);
+   const usage:Usage={id:randomUUID(),provider:this.name,at,tokens:0,status:'reserved'};
+   this.store.transaction(()=>{if(this.store.list<Usage>('usage').filter(x=>x.at>=start&&x.provider===this.name).length>=this.dailyCalls)throw new ProviderError('daily_limit');this.store.put('usage',usage);});
+   try{const result=await this.provider.generate(request);this.store.put('usage',{...usage,tokens:result.tokens,status:'success'});
+    if(!result.text.trim()||result.incomplete||incomplete(result.text)){
+     if(repair||attempt===2)throw new ProviderError('invalid_response');repair=true;request={...input,messages:[...input.messages,{role:'user',content:'Write one complete nonempty reply to the last user message. Replace the incomplete answer; return only the final answer.'}]};continue;
+    }return result;
+   }catch(e){const code=e instanceof ProviderError?e.code:e instanceof TypeError?'transient':'failed';this.store.put('usage',{...usage,status:'failed',category:code});
+    if(!['transient','rate_limit'].includes(code)||attempt===2)throw e;await this.wait(Math.min(2000,200*2**attempt));
+   }
+  }throw new ProviderError('call_limit');
+ }
+}

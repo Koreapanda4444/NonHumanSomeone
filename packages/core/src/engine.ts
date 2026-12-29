@@ -21,7 +21,7 @@ export class Engine {
     if(!turn.text.trim())throw Error('empty_response');
     this.store.transaction(()=>{this.store.put('turns',turn);this.outbox.enqueue({actionId:turn.id,sourceEventId:record.id,destination:{platform:e.platform,accountId:e.accountId,roomId:e.roomId,...(e.threadId?{threadId:e.threadId}:{})},kind:'text',payloadRef:turn.id,policyVersion:room.policyVersion},turn.text);});
     const delivered=await this.outbox.dispatch(turn.id,async action=>send(action.text));turn={...turn,status:delivered.status,reasonCode:delivered.reasonCode};
-   }catch{turn={...turn,text:'',status:'failed',reasonCode:'generation_or_delivery_failed'};}
+   }catch(error){const code=error instanceof Error&&['billing','authentication','daily_limit','invalid_response'].includes(error.message)?error.message:'generation_failed';turn={...turn,text:'',status:'failed',reasonCode:code};}
    this.store.put('turns',turn);return turn;
   });
  }
