@@ -1,0 +1,23 @@
+import type {Repository,Room} from './ports.js';import type {Rating,Platform} from './types.js';import {permitted} from './policy.js';
+export interface ImageProvider {name:string;generate(prompt:string,signal?:AbortSignal):Promise<{bytes:Uint8Array;mime:string}>;}
+export interface ImageIntent {kind:'none'|'confirm'|'generate'|'alternative';prompt:string;}
+export function imageIntent(text:string):ImageIntent{
+ const noun=/(그림|이미지|사진|셀카|image|picture|photo)/iu.test(text),verb=/(그려|그려줘|만들어|생성해|보여줘|보내줘|generate|draw|create|send|show)/iu.test(text);
+ if(noun&&/(자해|유혈|상처|gore|self.harm)/iu.test(text))return {kind:'alternative',prompt:'A peaceful fictional night landscape with soft lights. No injuries, blood, weapons, sexual content or harm.'};
+ if(!noun&&!/(그려줘|draw)/iu.test(text))return {kind:'none',prompt:''};
+ const portrait=/(너|네|니|your).*(얼굴|셀카|사진|face|selfie)/iu.test(text);const prompt=(portrait?'A clearly fictional, nonsexual character portrait. ':'A safe fictional scene. ')+text;
+ return {kind:verb?'generate':'confirm',prompt};
+}
+export interface ImageResult {text:string;tokens:number;attachmentIds?:string[];confirmation?:{kind:'image';text:string};}
+export class ImageController {
+ constructor(readonly store:Repository,readonly provider:ImageProvider|undefined,readonly save:(actorId:string,room:Room,bytes:Uint8Array,mime:string)=>Promise<string>,private now=()=>Date.now(),readonly dailyLimit=10){}
+ async handle(input:{actorId:string;room:Room;text:string;confirmed?:boolean;cap:Rating;platform:Platform;deliverySupported:boolean;signal?:AbortSignal}):Promise<ImageResult|undefined>{const intent=imageIntent(input.text);if(intent.kind==='none')return;
+  if(!input.deliverySupported)return {text:'이 플랫폼의 이미지 전송 조건을 먼저 확인해야 해. 아직 이미지를 생성하지 않았어.',tokens:0};
+  const enabled=this.store.get<{id:string;value:boolean}>('settings','images-enabled')?.value??false;const guild=input.room.guildId?this.store.get<{id:string;images?:boolean}>('settings','discord-guild:'+input.room.guildId):undefined;const local=this.store.get<{id:string;value:boolean}>('settings','image-enabled:'+input.room.id);
+  if(!enabled||guild?.images===false||local?.value===false||!this.provider)return {text:'이미지 생성이 꺼져 있거나 공급자가 설정되지 않았어. 소유자가 웹 운영 설정을 확인해줘.',tokens:0};
+  if((intent.kind==='confirm'||intent.kind==='alternative')&&!input.confirmed)return {text:intent.kind==='alternative'?'다치거나 피가 나는 장면 대신 차분한 밤 풍경으로 만들까?':'이미지를 생성하길 원하는 거야? 확인한 뒤에 만들게.',tokens:0,confirmation:{kind:'image',text:input.text}};
+  if(!permitted(intent.kind==='alternative'?intent.prompt:input.text,input.cap))return {text:'이 대화의 표현 범위 안에서 요청을 바꿔줘.',tokens:0};
+  const at=this.now(),day=new Date(at).setUTCHours(0,0,0,0),provider=this.provider;const id='image:'+crypto.randomUUID();this.store.transaction(()=>{const calls=this.store.list<{id:string;provider:string;at:number}>('usage').filter(u=>u.provider===provider.name+':image'&&u.at>=day).length;if(calls>=this.dailyLimit)throw Error('Image daily limit reached');this.store.put('usage',{id,provider:provider.name+':image',at,tokens:0,status:'reserved',kind:'image'});});
+  try{const result=await provider.generate(intent.prompt,input.signal);input.signal?.throwIfAborted();const mediaId=await this.save(input.actorId,input.room,result.bytes,result.mime);this.store.put('usage',{id,provider:provider.name+':image',at,tokens:0,status:'success',kind:'image'});return {text:'이미지를 만들었어.',tokens:0,attachmentIds:[mediaId]};}catch{this.store.put('usage',{id,provider:provider.name+':image',at,tokens:0,status:'failed',kind:'image',category:'generation_failed'});return {text:'이미지를 만들지 못했어. 설정이나 공급자 상태를 확인한 뒤 다시 시도해줘.',tokens:0};}
+ }
+}
