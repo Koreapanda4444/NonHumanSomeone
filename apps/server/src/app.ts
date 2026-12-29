@@ -1,0 +1,24 @@
+import express,{type Request,type Response,type NextFunction} from 'express';import {z} from 'zod';import type {Repository} from '../../../packages/core/src/ports.js';import type {Engine} from '../../../packages/core/src/engine.js';import {Auth,type User} from './auth.js';
+declare global {namespace Express {interface Request {user?:User;sessionId?:string;}}}
+export class ApiError extends Error {constructor(readonly status:number,message:string){super(message);}}
+export const owner=(req:Request,_res:Response,next:NextFunction)=>req.user?.role==='owner'?next():next(new ApiError(403,'Owner required'));
+export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;}
+export function createApp(deps:AppDependencies){const {store,engine}=deps;const now=deps.now??(()=>Date.now());const auth=new Auth(store,deps.setupToken,now);const app=express();app.disable('x-powered-by');
+ app.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});next();});
+ app.use(express.json({limit:'1mb'}));
+ app.get('/health',(_req,res)=>res.json({ok:true,service:'NHS Engine'}));app.get('/ready',(_req,res)=>res.json({ok:true}));
+ const raw=(req:Request)=>req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('nhs='))?.slice(4);
+ app.use('/api/v1',(req,_res,next)=>{if(!['GET','HEAD','OPTIONS'].includes(req.method)&&(req.get('X-NHS-Request')!=='1'||(req.get('origin')&&req.get('origin')!==deps.origin)))return next(new ApiError(403,'Invalid request origin'));const resolved=auth.resolve(raw(req));if(resolved){req.user=resolved.user;req.sessionId=resolved.session.id;}next();});
+ const cookie=(res:Response,value:string)=>res.cookie('nhs',value,{httpOnly:true,sameSite:'strict',secure:deps.origin?.startsWith('https://')??false,maxAge:7*86400000,path:'/'});
+ const credentials=z.object({name:z.string().min(1).max(80),password:z.string().min(12).max(256)});
+ const failures=new Map<string,{count:number;reset:number}>();
+ app.get('/api/v1/session',(req,res)=>res.json({user:req.user?auth.publicUser(req.user):null,setupRequired:store.list('users').length===0}));
+ app.post('/api/v1/session',(req,res)=>{const key=req.ip??'local';const f=failures.get(key);if(f&&f.reset>now()&&f.count>=10)throw new ApiError(429,'Try again later');const input=credentials.parse(req.body);try{const result=auth.login(input.name,input.password);failures.delete(key);cookie(res,result.token);res.json(result.user);}catch{failures.set(key,{count:(f&&f.reset>now()?f.count:0)+1,reset:now()+60000});throw new ApiError(401,'Invalid credentials');}});
+ app.post('/api/v1/session/setup',(req,res)=>{const input=credentials.extend({setupToken:z.string().min(1)}).strict().parse(req.body);auth.setup(input.setupToken,input.name,input.password);const result=auth.login(input.name,input.password);cookie(res,result.token);res.status(201).json(result.user);});
+ app.post('/api/v1/invites/accept',(req,res)=>{const input=credentials.extend({token:z.string().min(1)}).strict().parse(req.body);auth.accept(input.token,input.name,input.password);res.status(201).json({ok:true});});
+ app.use('/api/v1',(req,_res,next)=>req.user?next():next(new ApiError(401,'Login required')));
+ app.delete('/api/v1/session',(req,res)=>{auth.logout(raw(req)??'');engine.clearTemporary(req.user!.id);res.clearCookie('nhs',{path:'/'}).json({ok:true});});
+ app.post('/api/v1/invites',owner,(req,res)=>res.status(201).json({token:auth.invite(req.user!.id),expiresIn:86400}));
+ app.use((error:unknown,_req:Request,res:Response,_next:NextFunction)=>{const status=error instanceof ApiError?error.status:error instanceof z.ZodError?400:400;res.status(status).json({error:error instanceof ApiError?error.message:status===400?'Invalid request':'Internal error'});});
+ return {app,auth};
+}
