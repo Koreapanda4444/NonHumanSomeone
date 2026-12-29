@@ -1,0 +1,6 @@
+import {z} from 'zod';import type {TextProvider,ModelInput} from '../../core/src/types.js';import {post,type Fetch} from './http.js';
+const schema=z.object({output:z.array(z.object({type:z.string(),content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()})).default([]),usage:z.object({total_tokens:z.number()}).optional(),status:z.string().optional()});
+export class OpenAIProvider implements TextProvider {
+ readonly name='openai';constructor(private key:string,private model:string,private transport:Fetch=fetch){if(!key||!model)throw Error('OpenAI credentials and model required');}
+ async generate(input:ModelInput){const response=schema.parse(await post('https://api.openai.com/v1/responses',this.key,{model:this.model,store:false,instructions:input.system,input:input.messages.map(m=>({role:m.role,content:m.content})),max_output_tokens:input.maxTokens},this.transport,input.signal));return {text:response.output.filter(x=>x.type==='message').flatMap(x=>x.content??[]).filter(x=>x.type==='output_text').map(x=>x.text??'').join('\n').trim(),tokens:response.usage?.total_tokens??0,incomplete:response.status==='incomplete'};}
+}
