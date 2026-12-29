@@ -20,7 +20,7 @@ export function registerFeatures(app:Express,deps:AppDependencies){const {store,
  app.get('/api/v1/summaries',(req,res)=>{const ctx=context(deps,req,z.string().parse(req.query.roomId));res.json(store.list<Summary>('summaries').filter(s=>s.scopeId===scopeFor(ctx.room)&&s.status!=='deleted'));});
  app.post('/api/v1/summaries/:id/approve',(req,res)=>res.json(new SummaryService(store).approve(param(req,'id'),req.user!.id)));
  app.get('/api/v1/schedules',(req,res)=>res.json(store.list<Schedule>('schedules').filter(s=>s.ownerId===req.user!.id)));
- app.post('/api/v1/schedules',(req,res)=>{const input=z.object({roomId:z.string(),dueAt:z.number(),timezone:z.string(),text:z.string(),kind:z.enum(['reminder','followup']).default('reminder'),consent:z.literal(true),quietStart:z.string().default('22:00'),quietEnd:z.string().default('08:00')}).strict().parse(req.body);res.status(201).json(schedules.create(req.user!.id,input,deps.now?.()??Date.now()));});
+ app.post('/api/v1/schedules',(req,res)=>{const input=z.object({roomId:z.string(),dueAt:z.number(),timezone:z.string(),text:z.string(),kind:z.enum(['reminder','followup']).default('reminder'),consent:z.literal(true),quietStart:z.string().default('22:00'),quietEnd:z.string().default('08:00')}).strict().parse(req.body);if(roomAccess(deps,req,input.roomId).platform==='instagram')throw new ApiError(400,'Unsolicited Instagram schedules are disabled');res.status(201).json(schedules.create(req.user!.id,input,deps.now?.()??Date.now()));});
  app.delete('/api/v1/schedules/:id',(req,res)=>{schedules.cancel(req.user!.id,param(req,'id'));res.json({ok:true});});
  return {schedules};
 }
