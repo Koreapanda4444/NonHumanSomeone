@@ -1,4 +1,4 @@
-import {z} from 'zod';import type {Repository} from './ports.js';
+import {z} from 'zod';import {randomUUID} from 'node:crypto';import type {Room,Repository} from './ports.js';
 const score=z.number().int().min(0).max(100);
 export const characterSchema=z.object({
  id:z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),name:z.string().min(1).max(80),background:z.string().max(4000),interests:z.array(z.string().max(80)).max(30),conflicts:z.array(z.string().max(200)).max(30),
@@ -11,5 +11,11 @@ export interface CharacterRecord extends Character {revision:number;active:boole
 export class CharacterCatalog {
  constructor(readonly store:Repository){}
  create(value:unknown){const c=characterSchema.parse(value);if(this.store.get('characters',c.id))throw Error('Duplicate character ID');const record:CharacterRecord={...c,revision:1,active:true};this.store.put('characters',record);this.store.put('character_revisions',{...record,id:c.id+':1',characterId:c.id});return record;}
+ publish(id:string,value:unknown){const c=characterSchema.parse(value);if(c.id!==id)throw Error('Character ID is immutable');const old=this.get(id);const record={...c,revision:old.revision+1,active:old.active};this.store.transaction(()=>{this.store.put('characters',record);this.store.put('character_revisions',{...record,id:id+':'+record.revision,characterId:id});});return record;}
+ revision(id:string,revision:number){const c=this.store.get<CharacterRecord&{characterId:string}>('character_revisions',id+':'+revision);if(!c)throw Error('Revision not found');return {...c,id};}
+ restore(id:string,revision:number){const {revision:_,active:__,characterId:___,...c}=this.store.get<CharacterRecord&{characterId:string}>('character_revisions',id+':'+revision)??{};return this.publish(id,{...c,id});}
+ clone(id:string,newId:string){const {revision:_,active:__,...c}=this.get(id);return this.create({...c,id:newId,name:c.name+' 사본'});}
+ bind(roomId:string,characterId:string,revision?:number){const c=this.get(characterId);if(!c.active)throw Error('Character inactive');const target=this.revision(characterId,revision??c.revision);const room=this.store.get<Room>('rooms',roomId);if(!room)throw Error('Room not found');const segment=room.characterId===characterId?room.segment:randomUUID();this.store.transaction(()=>{this.store.put('rooms',{...room,characterId,revision:target.revision,segment,policyVersion:room.policyVersion+1});this.store.put('segments',{id:roomId+':'+segment,roomId,characterId,revision:target.revision});});return this.store.get<Room>('rooms',roomId)!;}
+ deactivate(id:string,replacement?:string){const rooms=this.store.list<Room>('rooms').filter(r=>r.characterId===id);if(rooms.length&&!replacement)throw Error('Replacement required for rooms: '+rooms.map(r=>r.id).join(','));if(replacement===id)throw Error('Different replacement required');this.store.transaction(()=>{for(const r of rooms)this.bind(r.id,replacement!);this.store.put('characters',{...this.get(id),active:false});});return rooms.map(r=>r.id);}
  get(id:string){const c=this.store.get<CharacterRecord>('characters',id);if(!c)throw Error('Character not found');return c;}
 }
