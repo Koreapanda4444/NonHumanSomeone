@@ -32,3 +32,18 @@ Image capability must be verified separately before enabling image generation.
 
 Keep the live test receipt private. An accepted synthetic signed webhook proves
 local validation, not Meta permission, subscription or live delivery.
+
+## Operator check tool
+
+`npm run instagram:check` runs the synthetic receive/deduplicate/generate/send
+contract without tokens. Add `-- --record` to keep a private runtime receipt.
+
+For an explicitly authorized test account, set INSTAGRAM_LIVE_TEST=true and run
+`npm run instagram:check -- --live`. This checks account read access only; it does
+not claim messaging permission. To test a reply, first receive a fresh DM from
+the designated INSTAGRAM_TEST_RECIPIENT through the real callback. Then run with
+`--live --send --inbound=THE_MESSAGE_ID --record`. The sender must match that
+stored receipt and remain inside the conservative response window. A stable
+outbox action prevents repeated test sends for the same inbound ID. Unknown
+results require external reconciliation. The tool never changes subscriptions,
+app permissions or production bot settings. Runtime receipts are ignored by Git.

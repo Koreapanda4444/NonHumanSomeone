@@ -17,7 +17,8 @@
     "lint": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit && node scripts/check.mjs",
     "test": "node scripts/test.mjs",
     "discord:register": "node --import tsx scripts/register-discord.ts",
-    "test:web": "node tests/browser/smoke.mjs"
+    "test:web": "node tests/browser/smoke.mjs",
+    "instagram:check": "node --import tsx scripts/instagram-check.ts"
   },
   "dependencies": {
     "express": "^5.2.1",
