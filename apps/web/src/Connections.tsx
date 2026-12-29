@@ -1,11 +1,374 @@
-import {useEffect,useState,type FormEvent} from 'react';import {api,errorText,type User} from './api.js';import {RoomSettings,type Room} from './Workspace.js';
-interface Link {id:string;platform:string;status:string;expiresAt:number;externalId?:string;accountId?:string;}
-interface Schedule {id:string;text:string;dueAt:number;timezone:string;status:string;roomId:string;}
-interface Device {id:string;createdAt:number;expiresAt:number;current:boolean;}
-export function ConnectionsPage({user,room,onChange,onLogout}:{user:User;room?:Room;onChange:()=>void;onLogout:()=>void}){const [preference,setPreference]=useState(0);const [links,setLinks]=useState<Link[]>([]),[schedules,setSchedules]=useState<Schedule[]>([]),[devices,setDevices]=useState<Device[]>([]),[code,setCode]=useState(''),[invite,setInvite]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[settings,setSettings]=useState<{behavior?:{enabled?:boolean;participation?:boolean};style?:{value?:{length?:string;address?:string}}}>();
- const load=()=>{void api<{rating:number}>('/preferences').then(p=>setPreference(p.rating)).catch(()=>{});void Promise.all([api<{links:Link[]}>('/links'),api<Schedule[]>('/schedules'),api<Device[]>('/sessions')]).then(([l,s,d])=>{setLinks(l.links);setSchedules(s);setDevices(d);}).catch(e=>setError(errorText(e)));if(room)void api<typeof settings>(`/rooms/${room.id}/settings`).then(setSettings).catch(e=>setError(errorText(e)));};useEffect(load,[room?.id]);useEffect(()=>{if(!links.some(l=>['issued','verified'].includes(l.status)))return;const timer=setInterval(load,5000);return ()=>clearInterval(timer);},[links.map(l=>l.status).join(',')]);
- async function change(path:string,method:string,body?:unknown){try{const result=await api<Record<string,unknown>>(path,method,body);load();onChange();setNotice('설정을 반영했어요.');return result;}catch(e){setError(errorText(e));}}
- async function schedule(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!room)return;const data=new FormData(e.currentTarget),form=e.currentTarget;const result=await change('/schedules','POST',{roomId:room.id,text:String(data.get('text')),dueAt:new Date(String(data.get('time'))).getTime(),timezone:String(data.get('timezone')),kind:String(data.get('kind')),consent:data.get('consent')==='on',quietStart:String(data.get('quietStart')),quietEnd:String(data.get('quietEnd'))});if(result)form.reset();}
- const roomChange=(value:unknown)=>{if(room)void change(`/rooms/${room.id}/settings`,'PATCH',value);};
- return <main className="panel feature-page"><span className="eyebrow">CONNECTIONS</span><h1>계정과 대화 설정</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}<section className="card"><h2>내 표현 설정</h2><label>개인 표현 상한<select value={preference} onChange={e=>void change('/preferences','PATCH',{rating:Number(e.target.value)})}>{[0,12,15,17].map(r=><option key={r} value={r}>{r===0?'전체':r}</option>)}</select></label><p className="muted">서버·대화방·캐릭터와 내 설정 중 가장 낮은 상한이 적용돼요.</p></section><section className="card"><h2>계정 연결</h2><p>웹에서 코드를 발급하고 본인 DM에서 <code>!link CODE</code>로 확인한 뒤, 이곳에서 정확한 계정을 최종 확인해 주세요. 연결만으로 기억이 공유되지는 않아요.</p><div className="toolbar">{['discord','instagram'].map(platform=><button key={platform} onClick={()=>{void change('/links','POST',{platform}).then(r=>{if(r)setCode(String(r.code));});}}>{platform==='discord'?'Discord':'Instagram'} 연결 코드</button>)}</div>{code&&<div className="code-box"><code>{code}</code><button onClick={()=>void navigator.clipboard.writeText(code).catch(()=>setNotice('코드를 선택해 복사해 주세요.'))}>복사</button><span className="muted">5분 후 만료 · 본인 DM에만 입력하세요.</span></div>}{links.filter(l=>l.status!=='revoked').map(l=><div className="card" key={l.id}><div className="toolbar"><strong>{l.platform}</strong><span className="badge">{{issued:'DM 확인 대기',verified:'웹 최종 확인 대기',active:'연결됨'}[l.status]??l.status}</span></div>{l.externalId&&<p>확인된 계정: {l.externalId} · 수신 계정 {l.accountId}</p>}{l.status==='verified'&&<button className="primary" onClick={()=>{void change(`/links/${l.id}/confirm`,'POST',{}).then(()=>setCode(''));}}>이 계정이 맞아요 · 연결</button>}<button onClick={()=>{void change(`/links/${l.id}`,'DELETE').then(()=>setCode(''));}}>{l.status==='active'?'연결과 공유 해제':'취소'}</button></div>)}<p className="muted">해제하면 공유 권한과 대기 중인 공유 답변을 중지해요. 이미 외부에 전달된 메시지는 회수되지 않아요.</p></section>{room&&<section className="card"><h2>현재 방 · {room.name}</h2><RoomSettings room={room} user={user} onChange={onChange}/>{room.ownerId===user.id&&<><label>대화 이름<input defaultValue={room.name} key={room.id+room.name} onBlur={e=>{if(e.target.value.trim()&&e.target.value!==room.name)void change(`/rooms/${room.id}`,'PATCH',{name:e.target.value});}}/></label><label className="check-label"><input type="checkbox" checked={settings?.behavior?.enabled!==false} onChange={e=>roomChange({enabled:e.target.checked})}/>봇 답장 사용</label><label className="check-label"><input type="checkbox" checked={settings?.behavior?.participation??false} onChange={e=>roomChange({participation:e.target.checked})}/>관련 화제에서 참여 허용 · 공개 채널은 기본 멘션 방식</label><div className="form-grid"><label>대화 표현 상한<select value={room.rating} onChange={e=>roomChange({rating:Number(e.target.value)})}>{[0,12,15,17].map(r=><option key={r} value={r}>{r===0?'전체':r}</option>)}</select></label><label>답변 길이<select value={settings?.style?.value?.length??'normal'} onChange={e=>roomChange({style:{length:e.target.value}})}><option value="short">짧게</option><option value="normal">보통</option><option value="rich">자세히</option></select></label></div></>}</section>}<section className="card"><h2>예약과 후속 확인</h2>{room&&room.kind!=='temporary'?<form onSubmit={e=>void schedule(e)}><div className="form-grid"><label>알림 내용<input name="text" required maxLength={2000}/></label><label>종류<select name="kind"><option value="reminder">예약 알림</option><option value="followup">동의한 후속 확인</option></select></label><label>날짜와 시간<input type="datetime-local" name="time" required/></label><label>시간대<input name="timezone" defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone} required/></label><label>쉬는 시간 시작<input name="quietStart" type="time" defaultValue="22:00" required/></label><label>쉬는 시간 끝<input name="quietEnd" type="time" defaultValue="08:00" required/></label></div><label className="check-label"><input name="consent" type="checkbox" required/>선택한 시각과 이 방으로만 알림을 보내는 데 동의해요.</label><button className="primary">예약 등록</button></form>:<p>개인 또는 그룹 대화를 선택하면 예약할 수 있어요.</p>}{schedules.map(s=><div className="card" key={s.id}><strong>{s.text}</strong><p>{new Date(s.dueAt).toLocaleString('ko-KR')} · {s.timezone} · {s.status}</p>{s.status==='queued'&&<button onClick={()=>void change(`/schedules/${s.id}`,'DELETE')}>예약 취소</button>}</div>)}</section><section className="card"><h2>로그인한 기기</h2><p className="muted">임시 대화는 로그아웃할 때 폐기돼요.</p>{devices.map(d=><div className="toolbar card" key={d.id}><span>{d.current?'현재 세션':'다른 세션'} · {new Date(d.createdAt).toLocaleString('ko-KR')}</span><button onClick={()=>{void change(`/sessions/${d.id}`,'DELETE').then(result=>{if(result?.current)onLogout();});}}>이 기기 로그아웃</button></div>)}</section>{user.role==='owner'&&<section className="card"><h2>사용자 초대</h2><button onClick={()=>{void change('/invites','POST',{}).then(r=>{if(r)setInvite(String(r.token));});}}>하루 동안 유효한 초대 발급</button>{invite&&<div className="code-box"><code>{invite}</code><button onClick={()=>void navigator.clipboard.writeText(invite)}>복사</button></div>}</section>}</main>;
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, errorText, type User } from './api.js';
+import { RoomSettings, type Room } from './Workspace.js';
+interface Link {
+  id: string;
+  platform: string;
+  status: string;
+  expiresAt: number;
+  externalId?: string;
+  accountId?: string;
+}
+interface Schedule {
+  id: string;
+  text: string;
+  dueAt: number;
+  timezone: string;
+  status: string;
+  roomId: string;
+}
+interface Device {
+  id: string;
+  createdAt: number;
+  expiresAt: number;
+  current: boolean;
+}
+export function ConnectionsPage({
+  user,
+  room,
+  onChange,
+  onLogout,
+}: {
+  user: User;
+  room?: Room;
+  onChange: () => void;
+  onLogout: () => void;
+}) {
+  const [preference, setPreference] = useState(0);
+  const [links, setLinks] = useState<Link[]>([]),
+    [schedules, setSchedules] = useState<Schedule[]>([]),
+    [devices, setDevices] = useState<Device[]>([]),
+    [code, setCode] = useState(''),
+    [invite, setInvite] = useState(''),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState(''),
+    [settings, setSettings] = useState<{
+      behavior?: { enabled?: boolean; participation?: boolean };
+      style?: { value?: { length?: string; address?: string } };
+    }>();
+  const load = () => {
+    void api<{ rating: number }>('/preferences')
+      .then((p) => setPreference(p.rating))
+      .catch(() => {});
+    void Promise.all([
+      api<{ links: Link[] }>('/links'),
+      api<Schedule[]>('/schedules'),
+      api<Device[]>('/sessions'),
+    ])
+      .then(([l, s, d]) => {
+        setLinks(l.links);
+        setSchedules(s);
+        setDevices(d);
+      })
+      .catch((e) => setError(errorText(e)));
+    if (room)
+      void api<typeof settings>(`/rooms/${room.id}/settings`)
+        .then(setSettings)
+        .catch((e) => setError(errorText(e)));
+  };
+  useEffect(load, [room?.id]);
+  useEffect(() => {
+    if (!links.some((l) => ['issued', 'verified'].includes(l.status))) return;
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
+  }, [links.map((l) => l.status).join(',')]);
+  async function change(path: string, method: string, body?: unknown) {
+    try {
+      const result = await api<Record<string, unknown>>(path, method, body);
+      load();
+      onChange();
+      setNotice('설정을 반영했어요.');
+      return result;
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  async function schedule(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!room) return;
+    const data = new FormData(e.currentTarget),
+      form = e.currentTarget;
+    const result = await change('/schedules', 'POST', {
+      roomId: room.id,
+      text: String(data.get('text')),
+      dueAt: new Date(String(data.get('time'))).getTime(),
+      timezone: String(data.get('timezone')),
+      kind: String(data.get('kind')),
+      consent: data.get('consent') === 'on',
+      quietStart: String(data.get('quietStart')),
+      quietEnd: String(data.get('quietEnd')),
+    });
+    if (result) form.reset();
+  }
+  const roomChange = (value: unknown) => {
+    if (room) void change(`/rooms/${room.id}/settings`, 'PATCH', value);
+  };
+  return (
+    <main className="panel feature-page">
+      <span className="eyebrow">CONNECTIONS</span>
+      <h1>계정과 대화 설정</h1>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      <section className="card">
+        <h2>내 표현 설정</h2>
+        <label>
+          개인 표현 상한
+          <select
+            value={preference}
+            onChange={(e) =>
+              void change('/preferences', 'PATCH', { rating: Number(e.target.value) })
+            }
+          >
+            {[0, 12, 15, 17].map((r) => (
+              <option key={r} value={r}>
+                {r === 0 ? '전체' : r}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="muted">서버·대화방·캐릭터와 내 설정 중 가장 낮은 상한이 적용돼요.</p>
+      </section>
+      <section className="card">
+        <h2>계정 연결</h2>
+        <p>
+          웹에서 코드를 발급하고 본인 DM에서 <code>!link CODE</code>로 확인한 뒤, 이곳에서 정확한
+          계정을 최종 확인해 주세요. 연결만으로 기억이 공유되지는 않아요.
+        </p>
+        <div className="toolbar">
+          {['discord', 'instagram'].map((platform) => (
+            <button
+              key={platform}
+              onClick={() => {
+                void change('/links', 'POST', { platform }).then((r) => {
+                  if (r) setCode(String(r.code));
+                });
+              }}
+            >
+              {platform === 'discord' ? 'Discord' : 'Instagram'} 연결 코드
+            </button>
+          ))}
+        </div>
+        {code && (
+          <div className="code-box">
+            <code>{code}</code>
+            <button
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(code)
+                  .catch(() => setNotice('코드를 선택해 복사해 주세요.'))
+              }
+            >
+              복사
+            </button>
+            <span className="muted">5분 후 만료 · 본인 DM에만 입력하세요.</span>
+          </div>
+        )}
+        {links
+          .filter((l) => l.status !== 'revoked')
+          .map((l) => (
+            <div className="card" key={l.id}>
+              <div className="toolbar">
+                <strong>{l.platform}</strong>
+                <span className="badge">
+                  {{ issued: 'DM 확인 대기', verified: '웹 최종 확인 대기', active: '연결됨' }[
+                    l.status
+                  ] ?? l.status}
+                </span>
+              </div>
+              {l.externalId && (
+                <p>
+                  확인된 계정: {l.externalId} · 수신 계정 {l.accountId}
+                </p>
+              )}
+              {l.status === 'verified' && (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    void change(`/links/${l.id}/confirm`, 'POST', {}).then(() => setCode(''));
+                  }}
+                >
+                  이 계정이 맞아요 · 연결
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  void change(`/links/${l.id}`, 'DELETE').then(() => setCode(''));
+                }}
+              >
+                {l.status === 'active' ? '연결과 공유 해제' : '취소'}
+              </button>
+            </div>
+          ))}
+        <p className="muted">
+          해제하면 공유 권한과 대기 중인 공유 답변을 중지해요. 이미 외부에 전달된 메시지는 회수되지
+          않아요.
+        </p>
+      </section>
+      {room && (
+        <section className="card">
+          <h2>현재 방 · {room.name}</h2>
+          <RoomSettings room={room} user={user} onChange={onChange} />
+          {room.ownerId === user.id && (
+            <>
+              <label>
+                대화 이름
+                <input
+                  defaultValue={room.name}
+                  key={room.id + room.name}
+                  onBlur={(e) => {
+                    if (e.target.value.trim() && e.target.value !== room.name)
+                      void change(`/rooms/${room.id}`, 'PATCH', { name: e.target.value });
+                  }}
+                />
+              </label>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={settings?.behavior?.enabled !== false}
+                  onChange={(e) => roomChange({ enabled: e.target.checked })}
+                />
+                봇 답장 사용
+              </label>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={settings?.behavior?.participation ?? false}
+                  onChange={(e) => roomChange({ participation: e.target.checked })}
+                />
+                관련 화제에서 참여 허용 · 공개 채널은 기본 멘션 방식
+              </label>
+              <div className="form-grid">
+                <label>
+                  대화 표현 상한
+                  <select
+                    value={room.rating}
+                    onChange={(e) => roomChange({ rating: Number(e.target.value) })}
+                  >
+                    {[0, 12, 15, 17].map((r) => (
+                      <option key={r} value={r}>
+                        {r === 0 ? '전체' : r}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  답변 길이
+                  <select
+                    value={settings?.style?.value?.length ?? 'normal'}
+                    onChange={(e) => roomChange({ style: { length: e.target.value } })}
+                  >
+                    <option value="short">짧게</option>
+                    <option value="normal">보통</option>
+                    <option value="rich">자세히</option>
+                  </select>
+                </label>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      <section className="card">
+        <h2>예약과 후속 확인</h2>
+        {room && room.kind !== 'temporary' ? (
+          <form onSubmit={(e) => void schedule(e)}>
+            <div className="form-grid">
+              <label>
+                알림 내용
+                <input name="text" required maxLength={2000} />
+              </label>
+              <label>
+                종류
+                <select name="kind">
+                  <option value="reminder">예약 알림</option>
+                  <option value="followup">동의한 후속 확인</option>
+                </select>
+              </label>
+              <label>
+                날짜와 시간
+                <input type="datetime-local" name="time" required />
+              </label>
+              <label>
+                시간대
+                <input
+                  name="timezone"
+                  defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  required
+                />
+              </label>
+              <label>
+                쉬는 시간 시작
+                <input name="quietStart" type="time" defaultValue="22:00" required />
+              </label>
+              <label>
+                쉬는 시간 끝<input name="quietEnd" type="time" defaultValue="08:00" required />
+              </label>
+            </div>
+            <label className="check-label">
+              <input name="consent" type="checkbox" required />
+              선택한 시각과 이 방으로만 알림을 보내는 데 동의해요.
+            </label>
+            <button className="primary">예약 등록</button>
+          </form>
+        ) : (
+          <p>개인 또는 그룹 대화를 선택하면 예약할 수 있어요.</p>
+        )}
+        {schedules.map((s) => (
+          <div className="card" key={s.id}>
+            <strong>{s.text}</strong>
+            <p>
+              {new Date(s.dueAt).toLocaleString('ko-KR')} · {s.timezone} · {s.status}
+            </p>
+            {s.status === 'queued' && (
+              <button onClick={() => void change(`/schedules/${s.id}`, 'DELETE')}>예약 취소</button>
+            )}
+          </div>
+        ))}
+      </section>
+      <section className="card">
+        <h2>로그인한 기기</h2>
+        <p className="muted">임시 대화는 로그아웃할 때 폐기돼요.</p>
+        {devices.map((d) => (
+          <div className="toolbar card" key={d.id}>
+            <span>
+              {d.current ? '현재 세션' : '다른 세션'} ·{' '}
+              {new Date(d.createdAt).toLocaleString('ko-KR')}
+            </span>
+            <button
+              onClick={() => {
+                void change(`/sessions/${d.id}`, 'DELETE').then((result) => {
+                  if (result?.current) onLogout();
+                });
+              }}
+            >
+              이 기기 로그아웃
+            </button>
+          </div>
+        ))}
+      </section>
+      {user.role === 'owner' && (
+        <section className="card">
+          <h2>사용자 초대</h2>
+          <button
+            onClick={() => {
+              void change('/invites', 'POST', {}).then((r) => {
+                if (r) setInvite(String(r.token));
+              });
+            }}
+          >
+            하루 동안 유효한 초대 발급
+          </button>
+          {invite && (
+            <div className="code-box">
+              <code>{invite}</code>
+              <button onClick={() => void navigator.clipboard.writeText(invite)}>복사</button>
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
 }

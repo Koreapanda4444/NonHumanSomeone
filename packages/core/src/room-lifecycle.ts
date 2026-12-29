@@ -1,2 +1,60 @@
-import type {Repository,Room,Table} from './ports.js';import {permissionChange} from './links.js';
-export function deleteRoom(store:Repository,room:Room,now:number){store.transaction(()=>{const sources=new Set<string>();for(const table of ['turns','members','schedules','media','summaries','memories','inbox','outbox','segments','bindings'] as Table[]){for(const row of store.list<{id:string;roomId?:string;scopeId?:string;event?:{roomId:string};destination?:{roomId:string}}>(table)){let scopeRoom='';try{scopeRoom=JSON.parse(row.scopeId??'[]')[2]??'';}catch{}if(row.roomId===room.id||scopeRoom===room.id||row.event?.roomId===room.id||row.destination?.roomId===room.id){sources.add(row.id);store.remove(table,row.id);store.put('tombstones',{id:table+':'+row.id,table,entityId:row.id,at:now,deleted:true});}}}for(const table of ['memory_sources','grants'] as const)for(const x of store.list<{id:string;memoryId?:string;turnId?:string}>(table))if(sources.has(x.memoryId??'')||sources.has(x.turnId??''))store.remove(table,x.id);store.remove('rooms',room.id);store.put('tombstones',{id:'rooms:'+room.id,table:'rooms',entityId:room.id,at:now,deleted:true});permissionChange(store);});}
+import type { Repository, Room, Table } from './ports.js';
+import { permissionChange } from './links.js';
+export function deleteRoom(store: Repository, room: Room, now: number) {
+  store.transaction(() => {
+    const sources = new Set<string>();
+    for (const table of [
+      'turns',
+      'members',
+      'schedules',
+      'media',
+      'summaries',
+      'memories',
+      'inbox',
+      'outbox',
+      'segments',
+      'bindings',
+    ] as Table[]) {
+      for (const row of store.list<{
+        id: string;
+        roomId?: string;
+        scopeId?: string;
+        event?: { roomId: string };
+        destination?: { roomId: string };
+      }>(table)) {
+        let scopeRoom = '';
+        try {
+          scopeRoom = JSON.parse(row.scopeId ?? '[]')[2] ?? '';
+        } catch {}
+        if (
+          row.roomId === room.id ||
+          scopeRoom === room.id ||
+          row.event?.roomId === room.id ||
+          row.destination?.roomId === room.id
+        ) {
+          sources.add(row.id);
+          store.remove(table, row.id);
+          store.put('tombstones', {
+            id: table + ':' + row.id,
+            table,
+            entityId: row.id,
+            at: now,
+            deleted: true,
+          });
+        }
+      }
+    }
+    for (const table of ['memory_sources', 'grants'] as const)
+      for (const x of store.list<{ id: string; memoryId?: string; turnId?: string }>(table))
+        if (sources.has(x.memoryId ?? '') || sources.has(x.turnId ?? '')) store.remove(table, x.id);
+    store.remove('rooms', room.id);
+    store.put('tombstones', {
+      id: 'rooms:' + room.id,
+      table: 'rooms',
+      entityId: room.id,
+      at: now,
+      deleted: true,
+    });
+    permissionChange(store);
+  });
+}

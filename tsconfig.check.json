@@ -12,15 +12,6 @@
     "noUncheckedIndexedAccess": true,
     "noEmit": true
   },
-  "include": [
-    "apps/**/*.ts",
-    "packages/**/*.ts",
-    "tests/**/*.ts",
-    "scripts/**/*.ts"
-  ],
-  "exclude": [
-    "apps/web",
-    "node_modules",
-    "dist"
-  ]
+  "include": ["apps/**/*.ts", "packages/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["apps/web", "node_modules", "dist"]
 }

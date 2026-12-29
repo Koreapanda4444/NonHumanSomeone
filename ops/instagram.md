@@ -9,6 +9,7 @@ access level, test roles, account type and subscribed message events for the exa
 app before enabling it. Account eligibility cannot be established by local tests.
 
 Protocol sources:
+
 - [Instagram Login changelog](https://developers.facebook.com/docs/instagram/platform/instagram-api/changelog/)
 - [Webhook verification and signatures](https://developers.facebook.com/docs/graph-api/webhooks/getting-started)
 - [Instagram webhook event reference](https://developers.facebook.com/docs/graph-api/webhooks/reference/instagram/)

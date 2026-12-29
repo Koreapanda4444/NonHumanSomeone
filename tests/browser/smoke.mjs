@@ -1,12 +1,120 @@
-import {chromium,expect} from '@playwright/test';import {spawn} from 'node:child_process';import {mkdtempSync,readFileSync,rmSync,existsSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
-const data=mkdtempSync(join(tmpdir(),'nhs-browser-')),port=32000+Math.floor(Math.random()*10000),base=`http://127.0.0.1:${port}`;const child=spawn(process.execPath,['dist/apps/server/src/main.js'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',DATA_DIR:data,TEXT_PROVIDER:'mock',DISCORD_ENABLED:'false',INSTAGRAM_ENABLED:'false',WEB_ORIGIN:base},stdio:['ignore','pipe','pipe']});let output='';child.stdout.on('data',x=>output+=x);child.stderr.on('data',x=>output+=x);let browser;const errors=[];
-try{
- let ready=false;for(let i=0;i<80;i++){try{if((await fetch(base+'/health')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}if(!ready)throw Error('Server startup failed: '+output);
- browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base);await page.getByLabel('이름',{exact:true}).fill('browser-owner');await page.getByLabel('비밀번호',{exact:true}).fill('synthetic-browser-passphrase');await page.getByLabel('초기 등록 코드').fill(readFileSync(join(data,'bootstrap-code'),'utf8'));await page.getByRole('button',{name:'계정 만들기',exact:true}).click();await expect(page.getByRole('button',{name:'＋ 새 대화',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'＋ 새 대화',exact:true}).click();const dialog=page.getByRole('dialog',{name:'새 대화'});await dialog.getByLabel('대화 이름').fill('브라우저 검증');await dialog.getByRole('button',{name:'만들기',exact:true}).click();await page.locator('input[type=file]').setInputFiles({name:'sample.txt',mimeType:'text/plain',buffer:Buffer.from('synthetic attachment text')});await expect(page.locator('.composer .tag').filter({hasText:'sample.txt'})).toBeVisible();await page.getByLabel('메시지',{exact:true}).fill('게임 이름을 기억할 준비');await page.getByRole('button',{name:'보내기',exact:true}).click();await expect(page.locator('[data-role=assistant] .message-body')).toContainText('모의');const download=page.getByRole('link',{name:'sample.txt',exact:true});await expect(download).toBeVisible();const fileResponse=await page.request.get(new URL(await download.getAttribute('href'),base).href);if(await fileResponse.text()!=='synthetic attachment text')throw Error('Attachment read failed');
- await page.getByRole('button',{name:'캐릭터 보관함',exact:true}).click();await page.getByRole('button',{name:'편집 · 미리보기',exact:true}).first().click();await page.getByRole('button',{name:'미리보기',exact:true}).click();await expect(page.locator('.preview-response')).toContainText('모의');
- await page.getByRole('button',{name:'기억 검토',exact:true}).click();await page.getByText('대화에서 기억 저장하기',{exact:true}).click();await page.getByLabel('출처 메시지').selectOption({index:1});await page.getByLabel('기억할 내용').fill('게임 이름은 별숲이야');await page.getByRole('button',{name:'저장',exact:true}).click();await expect(page.locator('.memory-text').first()).toContainText('별숲');await page.getByRole('button',{name:'정정',exact:true}).click();await page.getByLabel('정정할 내용').fill('게임 이름은 새별숲이야');await page.getByRole('button',{name:'정정 저장',exact:true}).click();await expect(page.locator('.memory-text').first()).toContainText('새별숲');
- await page.getByRole('button',{name:'계정 · 방 설정',exact:true}).click();await page.getByRole('button',{name:'Discord 연결 코드',exact:true}).click();await expect(page.locator('.code-box').first()).toBeVisible();await page.getByRole('button',{name:'취소',exact:true}).first().click();await page.getByRole('button',{name:'운영 상태',exact:true}).click();await expect(page.getByRole('heading',{name:'사용량과 한도'})).toBeVisible();
- await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'대화 목록 열기'}).click();await page.locator('.room-list button').filter({hasText:'브라우저 검증'}).click();await expect(page.getByLabel('메시지',{exact:true})).toBeVisible();const width=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));if(width.scroll>width.width+1)throw Error('Mobile horizontal overflow');await page.getByRole('button',{name:'대화 목록 열기'}).click();await page.getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page.getByRole('button',{name:'로그인',exact:true})).toBeVisible();if(errors.length)throw Error(errors.join('\n'));console.log('Browser smoke passed: owner setup, room, chat, preview, memory correction, links, operations, mobile and logout');
-}finally{if(browser)await browser.close();child.kill('SIGTERM');await new Promise(r=>{if(child.exitCode!==null)return r();child.once('exit',r);setTimeout(()=>{child.kill('SIGKILL');r();},5000).unref();});rmSync(data,{recursive:true,force:true});}
+import { chromium, expect } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const data = mkdtempSync(join(tmpdir(), 'nhs-browser-')),
+  port = 32000 + Math.floor(Math.random() * 10000),
+  base = `http://127.0.0.1:${port}`;
+const child = spawn(process.execPath, ['dist/apps/server/src/main.js'], {
+  env: {
+    ...process.env,
+    PORT: String(port),
+    HOST: '127.0.0.1',
+    DATA_DIR: data,
+    TEXT_PROVIDER: 'mock',
+    DISCORD_ENABLED: 'false',
+    INSTAGRAM_ENABLED: 'false',
+    WEB_ORIGIN: base,
+  },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let output = '';
+child.stdout.on('data', (x) => (output += x));
+child.stderr.on('data', (x) => (output += x));
+let browser;
+const errors = [];
+try {
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    try {
+      if ((await fetch(base + '/health')).ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!ready) throw Error('Server startup failed: ' + output);
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base);
+  await page.getByLabel('이름', { exact: true }).fill('browser-owner');
+  await page.getByLabel('비밀번호', { exact: true }).fill('synthetic-browser-passphrase');
+  await page.getByLabel('초기 등록 코드').fill(readFileSync(join(data, 'bootstrap-code'), 'utf8'));
+  await page.getByRole('button', { name: '계정 만들기', exact: true }).click();
+  await expect(page.getByRole('button', { name: '＋ 새 대화', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '＋ 새 대화', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '새 대화' });
+  await dialog.getByLabel('대화 이름').fill('브라우저 검증');
+  await dialog.getByRole('button', { name: '만들기', exact: true }).click();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'sample.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('synthetic attachment text'),
+  });
+  await expect(page.locator('.composer .tag').filter({ hasText: 'sample.txt' })).toBeVisible();
+  await page.getByLabel('메시지', { exact: true }).fill('게임 이름을 기억할 준비');
+  await page.getByRole('button', { name: '보내기', exact: true }).click();
+  await expect(page.locator('[data-role=assistant] .message-body')).toContainText('모의');
+  const download = page.getByRole('link', { name: 'sample.txt', exact: true });
+  await expect(download).toBeVisible();
+  const fileResponse = await page.request.get(
+    new URL(await download.getAttribute('href'), base).href,
+  );
+  if ((await fileResponse.text()) !== 'synthetic attachment text')
+    throw Error('Attachment read failed');
+  await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
+  await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
+  await page.getByRole('button', { name: '미리보기', exact: true }).click();
+  await expect(page.locator('.preview-response')).toContainText('모의');
+  await page.getByRole('button', { name: '기억 검토', exact: true }).click();
+  await page.getByText('대화에서 기억 저장하기', { exact: true }).click();
+  await page.getByLabel('출처 메시지').selectOption({ index: 1 });
+  await page.getByLabel('기억할 내용').fill('게임 이름은 별숲이야');
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.locator('.memory-text').first()).toContainText('별숲');
+  await page.getByRole('button', { name: '정정', exact: true }).click();
+  await page.getByLabel('정정할 내용').fill('게임 이름은 새별숲이야');
+  await page.getByRole('button', { name: '정정 저장', exact: true }).click();
+  await expect(page.locator('.memory-text').first()).toContainText('새별숲');
+  await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  await page.getByRole('button', { name: 'Discord 연결 코드', exact: true }).click();
+  await expect(page.locator('.code-box').first()).toBeVisible();
+  await page.getByRole('button', { name: '취소', exact: true }).first().click();
+  await page.getByRole('button', { name: '운영 상태', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '사용량과 한도' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '대화 목록 열기' }).click();
+  await page.locator('.room-list button').filter({ hasText: '브라우저 검증' }).click();
+  await expect(page.getByLabel('메시지', { exact: true })).toBeVisible();
+  const width = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth,
+    scroll: document.documentElement.scrollWidth,
+  }));
+  if (width.scroll > width.width + 1) throw Error('Mobile horizontal overflow');
+  await page.getByRole('button', { name: '대화 목록 열기' }).click();
+  await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+  await expect(page.getByRole('button', { name: '로그인', exact: true })).toBeVisible();
+  if (errors.length) throw Error(errors.join('\n'));
+  console.log(
+    'Browser smoke passed: owner setup, room, chat, preview, memory correction, links, operations, mobile and logout',
+  );
+} finally {
+  if (browser) await browser.close();
+  child.kill('SIGTERM');
+  await new Promise((r) => {
+    if (child.exitCode !== null) return r();
+    child.once('exit', r);
+    setTimeout(() => {
+      child.kill('SIGKILL');
+      r();
+    }, 5000).unref();
+  });
+  rmSync(data, { recursive: true, force: true });
+}

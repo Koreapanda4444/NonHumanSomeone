@@ -1,2 +1,47 @@
-import {z} from 'zod';import {permissionChange} from '../../../packages/core/src/links.js';import type {Express} from 'express';import type {AppDependencies} from './app.js';import {ApiError} from './app.js';import {param} from './rooms.js';import type {Session} from './auth.js';
-export function registerDevices(app:Express,deps:AppDependencies){app.get('/api/v1/preferences',(req,res)=>res.json({rating:deps.store.get<{id:string;value:number}>('settings','user-rating:'+req.user!.id)?.value??0}));app.patch('/api/v1/preferences',(req,res)=>{const input=z.object({rating:z.union([z.literal(0),z.literal(12),z.literal(15),z.literal(17)])}).strict().parse(req.body);deps.store.put('settings',{id:'user-rating:'+req.user!.id,value:input.rating});permissionChange(deps.store);res.json(input);});app.get('/api/v1/sessions',(req,res)=>res.json(deps.store.list<Session>('sessions').filter(s=>s.userId===req.user!.id).map(s=>({id:s.id,createdAt:s.createdAt,expiresAt:s.expiresAt,current:s.id===req.sessionId}))));app.delete('/api/v1/sessions/:id',(req,res)=>{const s=deps.store.get<Session>('sessions',param(req,'id'));if(!s||s.userId!==req.user!.id)throw new ApiError(404,'Session not found');deps.store.remove('sessions',s.id);deps.engine.clearTemporary(req.user!.id);deps.media?.clearTemporary(req.user!.id);if(s.id===req.sessionId)res.clearCookie('nhs',{path:'/'});res.json({ok:true,current:s.id===req.sessionId});});}
+import { z } from 'zod';
+import { permissionChange } from '../../../packages/core/src/links.js';
+import type { Express } from 'express';
+import type { AppDependencies } from './app.js';
+import { ApiError } from './app.js';
+import { param } from './rooms.js';
+import type { Session } from './auth.js';
+export function registerDevices(app: Express, deps: AppDependencies) {
+  app.get('/api/v1/preferences', (req, res) =>
+    res.json({
+      rating:
+        deps.store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)
+          ?.value ?? 0,
+    }),
+  );
+  app.patch('/api/v1/preferences', (req, res) => {
+    const input = z
+      .object({ rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]) })
+      .strict()
+      .parse(req.body);
+    deps.store.put('settings', { id: 'user-rating:' + req.user!.id, value: input.rating });
+    permissionChange(deps.store);
+    res.json(input);
+  });
+  app.get('/api/v1/sessions', (req, res) =>
+    res.json(
+      deps.store
+        .list<Session>('sessions')
+        .filter((s) => s.userId === req.user!.id)
+        .map((s) => ({
+          id: s.id,
+          createdAt: s.createdAt,
+          expiresAt: s.expiresAt,
+          current: s.id === req.sessionId,
+        })),
+    ),
+  );
+  app.delete('/api/v1/sessions/:id', (req, res) => {
+    const s = deps.store.get<Session>('sessions', param(req, 'id'));
+    if (!s || s.userId !== req.user!.id) throw new ApiError(404, 'Session not found');
+    deps.store.remove('sessions', s.id);
+    deps.engine.clearTemporary(req.user!.id);
+    deps.media?.clearTemporary(req.user!.id);
+    if (s.id === req.sessionId) res.clearCookie('nhs', { path: '/' });
+    res.json({ ok: true, current: s.id === req.sessionId });
+  });
+}

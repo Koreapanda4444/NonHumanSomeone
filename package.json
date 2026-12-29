@@ -14,11 +14,13 @@
     "build": "tsc -p tsconfig.json && npm run build --workspace apps/web",
     "start": "node dist/apps/server/src/main.js",
     "console": "node --import tsx apps/console/src/main.ts",
-    "lint": "tsc -p tsconfig.check.json && tsc -p apps/web/tsconfig.json --noEmit && node scripts/check.mjs",
+    "lint": "tsc -p tsconfig.check.json && tsc -p apps/web/tsconfig.json --noEmit && node scripts/check.mjs && npm run format:check",
     "test": "node scripts/test.mjs",
     "discord:register": "node --import tsx scripts/register-discord.ts",
     "test:web": "node tests/browser/smoke.mjs",
-    "instagram:check": "node --import tsx scripts/instagram-check.ts"
+    "instagram:check": "node --import tsx scripts/instagram-check.ts",
+    "format": "prettier --write \"{apps,packages,characters,scripts,tests}/**/*.{ts,tsx,mjs,css,json,html}\" \"{docs,ops}/**/*.md\" \"*.{json,md}\" \".github/**/*.yml\"",
+    "format:check": "prettier --check \"{apps,packages,characters,scripts,tests}/**/*.{ts,tsx,mjs,css,json,html}\" \"{docs,ops}/**/*.md\" \"*.{json,md}\" \".github/**/*.yml\""
   },
   "dependencies": {
     "express": "^5.2.1",
@@ -29,6 +31,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24.10.0",
     "@types/ws": "^8.18.2",
+    "prettier": "^3.10.3",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   }

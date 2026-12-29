@@ -11,13 +11,6 @@
     "declaration": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": [
-    "apps/**/*.ts",
-    "packages/**/*.ts"
-  ],
-  "exclude": [
-    "apps/web",
-    "node_modules",
-    "dist"
-  ]
+  "include": ["apps/**/*.ts", "packages/**/*.ts"],
+  "exclude": ["apps/web", "node_modules", "dist"]
 }

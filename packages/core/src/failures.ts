@@ -1,3 +1,50 @@
-import type {Engine,Turn} from './engine.js';import {eventKey,type IncomingEvent} from './types.js';
-export function failureText(code?:string){if(code==='billing')return 'AI 공급자의 결제 또는 잔액 문제로 답변할 수 없어. 관리자에게 확인을 부탁해줘.';if(code==='authentication')return 'AI 공급자의 인증 설정을 확인해야 해. 관리자에게 알려줘.';if(code==='daily_limit')return '오늘의 호출 한도에 도달했어. 나중에 다시 말해줘.';if(code==='rating_input'||code==='rating_output')return '이 대화의 표현 범위 안에서 요청을 바꿔줘.';return '지금 답변을 만들지 못했어. 잠시 후 다시 말해줘.';}
-export async function sendFailure(engine:Engine,event:IncomingEvent,turn:Turn,send:(text:string)=>Promise<string|void>){if(turn.status!=='failed'||!['generation_failed','billing','authentication','daily_limit','invalid_response','rating_input','rating_output'].includes(turn.reasonCode??'')||!engine.deliveryAllowed(turn))return;const text=failureText(turn.reasonCode),id=turn.id+':error';engine.outbox.enqueue({actionId:id,sourceEventId:eventKey(event),destination:{platform:event.platform,accountId:event.accountId,roomId:event.roomId},kind:'text',payloadRef:turn.id,policyVersion:turn.policyVersion??1},text);await engine.outbox.dispatch(id,()=>send(text),()=>engine.deliveryAllowed(turn));}
+import type { Engine, Turn } from './engine.js';
+import { eventKey, type IncomingEvent } from './types.js';
+export function failureText(code?: string) {
+  if (code === 'billing')
+    return 'AI 공급자의 결제 또는 잔액 문제로 답변할 수 없어. 관리자에게 확인을 부탁해줘.';
+  if (code === 'authentication') return 'AI 공급자의 인증 설정을 확인해야 해. 관리자에게 알려줘.';
+  if (code === 'daily_limit') return '오늘의 호출 한도에 도달했어. 나중에 다시 말해줘.';
+  if (code === 'rating_input' || code === 'rating_output')
+    return '이 대화의 표현 범위 안에서 요청을 바꿔줘.';
+  return '지금 답변을 만들지 못했어. 잠시 후 다시 말해줘.';
+}
+export async function sendFailure(
+  engine: Engine,
+  event: IncomingEvent,
+  turn: Turn,
+  send: (text: string) => Promise<string | void>,
+) {
+  if (
+    turn.status !== 'failed' ||
+    ![
+      'generation_failed',
+      'billing',
+      'authentication',
+      'daily_limit',
+      'invalid_response',
+      'rating_input',
+      'rating_output',
+    ].includes(turn.reasonCode ?? '') ||
+    !engine.deliveryAllowed(turn)
+  )
+    return;
+  const text = failureText(turn.reasonCode),
+    id = turn.id + ':error';
+  engine.outbox.enqueue(
+    {
+      actionId: id,
+      sourceEventId: eventKey(event),
+      destination: { platform: event.platform, accountId: event.accountId, roomId: event.roomId },
+      kind: 'text',
+      payloadRef: turn.id,
+      policyVersion: turn.policyVersion ?? 1,
+    },
+    text,
+  );
+  await engine.outbox.dispatch(
+    id,
+    () => send(text),
+    () => engine.deliveryAllowed(turn),
+  );
+}

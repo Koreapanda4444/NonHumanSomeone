@@ -1,12 +1,134 @@
-import {Links} from '../../../core/src/links.js';import {createHmac,timingSafeEqual,createHash} from 'node:crypto';import {z} from 'zod';import type {Repository} from '../../../core/src/ports.js';import {incomingSchema,eventKey,type IncomingEvent} from '../../../core/src/types.js';
-const id=z.string().min(1).max(200);
-const message=z.object({sender:z.object({id}),recipient:z.object({id}),timestamp:z.number().finite().nonnegative(),message:z.object({mid:id,text:z.string().max(20000).optional(),is_echo:z.boolean().optional(),is_self:z.boolean().optional(),is_deleted:z.boolean().optional()}).optional()});
-const payload=z.object({object:z.literal('instagram'),entry:z.array(z.object({id,messaging:z.array(message).max(1000).optional(),changes:z.array(z.object({field:z.string(),value:z.unknown()})).max(1000).optional()})).max(1000)});
-export interface InstagramReceipt {id:string;event:IncomingEvent;status:'received'|'processing'|'done'|'failed';receivedAt:number;commandResult?:string;}
+import { Links } from '../../../core/src/links.js';
+import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { Repository } from '../../../core/src/ports.js';
+import { incomingSchema, eventKey, type IncomingEvent } from '../../../core/src/types.js';
+const id = z.string().min(1).max(200);
+const message = z.object({
+  sender: z.object({ id }),
+  recipient: z.object({ id }),
+  timestamp: z.number().finite().nonnegative(),
+  message: z
+    .object({
+      mid: id,
+      text: z.string().max(20000).optional(),
+      is_echo: z.boolean().optional(),
+      is_self: z.boolean().optional(),
+      is_deleted: z.boolean().optional(),
+    })
+    .optional(),
+});
+const payload = z.object({
+  object: z.literal('instagram'),
+  entry: z
+    .array(
+      z.object({
+        id,
+        messaging: z.array(message).max(1000).optional(),
+        changes: z
+          .array(z.object({ field: z.string(), value: z.unknown() }))
+          .max(1000)
+          .optional(),
+      }),
+    )
+    .max(1000),
+});
+export interface InstagramReceipt {
+  id: string;
+  event: IncomingEvent;
+  status: 'received' | 'processing' | 'done' | 'failed';
+  receivedAt: number;
+  commandResult?: string;
+}
 export class InstagramWebhook {
- constructor(readonly store:Repository,private secret:string,private verifyToken:string,readonly accounts:Set<string>,readonly enabled=()=>true,private now=()=>Date.now()){if(!secret||!verifyToken||!accounts.size)throw Error('Complete Instagram webhook configuration required');}
- verifyTokenMatches(value:string){return timingSafeEqual(createHash('sha256').update(value).digest(),createHash('sha256').update(this.verifyToken).digest());}
- signature(raw:Buffer,signature:string|undefined){if(!signature||!/^sha256=[0-9a-f]{64}$/i.test(signature))return false;const actual=Buffer.from(signature.slice(7),'hex');return timingSafeEqual(actual,createHmac('sha256',this.secret).update(raw).digest());}
- accept(raw:Buffer){const body=payload.parse(JSON.parse(raw.toString('utf8')));const received:InstagramReceipt[]=[];this.store.transaction(()=>{for(const entry of body.entry){if(!this.accounts.has(entry.id))throw Error('Receiving account not configured');const events=[...(entry.messaging??[]),...(entry.changes??[]).filter(c=>c.field==='messages').map(c=>message.parse(c.value))];for(const event of events){if(!event.message||!event.message.text||event.message.is_echo||event.message.is_self||event.message.is_deleted||event.sender.id===entry.id)continue;if(event.recipient.id!==entry.id||event.timestamp>this.now()+300000)throw Error('Invalid receiving account or timestamp');const normalized=incomingSchema.parse({platform:'instagram',accountId:entry.id,eventId:event.message.mid,roomId:event.sender.id,senderId:event.sender.id,occurredAt:event.timestamp,text:event.message.text,direct:true});const key='instagram-webhook:'+eventKey(normalized);if(this.store.get('inbox',key))continue;let commandResult:string|undefined;const link=normalized.text.trim().match(/^!link\s+(\S+)$/i);if(link){try{new Links(this.store).verify(link[1]!,normalized,this.now());commandResult='DM 소유 확인이 끝났어. 웹에서 정확한 계정을 확인해줘. 기억 공유는 별도 설정이야.';}catch{commandResult='연결 코드가 잘못되었거나 만료되었어. 웹에서 새 코드를 발급해줘.';}normalized.text='[account verification]';normalized.kind='command';}const receipt:InstagramReceipt={id:key,event:normalized,status:'received',receivedAt:this.now(),...(commandResult?{commandResult}:{})};this.store.put('inbox',receipt);received.push(receipt);}}});return received;}
- pending(){return this.store.list<InstagramReceipt>('inbox').filter(x=>x.id.startsWith('instagram-webhook:')&&x.status==='received');}
+  constructor(
+    readonly store: Repository,
+    private secret: string,
+    private verifyToken: string,
+    readonly accounts: Set<string>,
+    readonly enabled = () => true,
+    private now = () => Date.now(),
+  ) {
+    if (!secret || !verifyToken || !accounts.size)
+      throw Error('Complete Instagram webhook configuration required');
+  }
+  verifyTokenMatches(value: string) {
+    return timingSafeEqual(
+      createHash('sha256').update(value).digest(),
+      createHash('sha256').update(this.verifyToken).digest(),
+    );
+  }
+  signature(raw: Buffer, signature: string | undefined) {
+    if (!signature || !/^sha256=[0-9a-f]{64}$/i.test(signature)) return false;
+    const actual = Buffer.from(signature.slice(7), 'hex');
+    return timingSafeEqual(actual, createHmac('sha256', this.secret).update(raw).digest());
+  }
+  accept(raw: Buffer) {
+    const body = payload.parse(JSON.parse(raw.toString('utf8')));
+    const received: InstagramReceipt[] = [];
+    this.store.transaction(() => {
+      for (const entry of body.entry) {
+        if (!this.accounts.has(entry.id)) throw Error('Receiving account not configured');
+        const events = [
+          ...(entry.messaging ?? []),
+          ...(entry.changes ?? [])
+            .filter((c) => c.field === 'messages')
+            .map((c) => message.parse(c.value)),
+        ];
+        for (const event of events) {
+          if (
+            !event.message ||
+            !event.message.text ||
+            event.message.is_echo ||
+            event.message.is_self ||
+            event.message.is_deleted ||
+            event.sender.id === entry.id
+          )
+            continue;
+          if (event.recipient.id !== entry.id || event.timestamp > this.now() + 300000)
+            throw Error('Invalid receiving account or timestamp');
+          const normalized = incomingSchema.parse({
+            platform: 'instagram',
+            accountId: entry.id,
+            eventId: event.message.mid,
+            roomId: event.sender.id,
+            senderId: event.sender.id,
+            occurredAt: event.timestamp,
+            text: event.message.text,
+            direct: true,
+          });
+          const key = 'instagram-webhook:' + eventKey(normalized);
+          if (this.store.get('inbox', key)) continue;
+          let commandResult: string | undefined;
+          const link = normalized.text.trim().match(/^!link\s+(\S+)$/i);
+          if (link) {
+            try {
+              new Links(this.store).verify(link[1]!, normalized, this.now());
+              commandResult =
+                'DM 소유 확인이 끝났어. 웹에서 정확한 계정을 확인해줘. 기억 공유는 별도 설정이야.';
+            } catch {
+              commandResult = '연결 코드가 잘못되었거나 만료되었어. 웹에서 새 코드를 발급해줘.';
+            }
+            normalized.text = '[account verification]';
+            normalized.kind = 'command';
+          }
+          const receipt: InstagramReceipt = {
+            id: key,
+            event: normalized,
+            status: 'received',
+            receivedAt: this.now(),
+            ...(commandResult ? { commandResult } : {}),
+          };
+          this.store.put('inbox', receipt);
+          received.push(receipt);
+        }
+      }
+    });
+    return received;
+  }
+  pending() {
+    return this.store
+      .list<InstagramReceipt>('inbox')
+      .filter((x) => x.id.startsWith('instagram-webhook:') && x.status === 'received');
+  }
 }

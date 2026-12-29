@@ -1,9 +1,57 @@
-import type {Repository,Room} from './ports.js';import type {Character} from './characters.js';
-export interface InteractionState {id:string;calm:number;energy:number;focus:number;updatedAt:number;lastInteractionAt?:number;lastProactiveAt?:number;address?:string;}
-export const stateKey=(room:Room)=>JSON.stringify([room.id,room.characterId,room.segment]);
-export function decay(state:InteractionState,now:number,baseline:{calm:number;energy:number;focus:number}){const factor=2**(-Math.max(0,now-state.updatedAt)/3600000);return {...state,calm:baseline.calm+(state.calm-baseline.calm)*factor,energy:baseline.energy+(state.energy-baseline.energy)*factor,focus:baseline.focus+(state.focus-baseline.focus)*factor,updatedAt:now};}
+import type { Repository, Room } from './ports.js';
+import type { Character } from './characters.js';
+export interface InteractionState {
+  id: string;
+  calm: number;
+  energy: number;
+  focus: number;
+  updatedAt: number;
+  lastInteractionAt?: number;
+  lastProactiveAt?: number;
+  address?: string;
+}
+export const stateKey = (room: Room) => JSON.stringify([room.id, room.characterId, room.segment]);
+export function decay(
+  state: InteractionState,
+  now: number,
+  baseline: { calm: number; energy: number; focus: number },
+) {
+  const factor = 2 ** (-Math.max(0, now - state.updatedAt) / 3600000);
+  return {
+    ...state,
+    calm: baseline.calm + (state.calm - baseline.calm) * factor,
+    energy: baseline.energy + (state.energy - baseline.energy) * factor,
+    focus: baseline.focus + (state.focus - baseline.focus) * factor,
+    updatedAt: now,
+  };
+}
 export class StateService {
- constructor(private store:Repository){}
- read(room:Room,character:Character,now:number){const baseline={calm:50,energy:character.traits.energy,focus:50};return decay(this.store.get<InteractionState>('interaction_states',stateKey(room))??{id:stateKey(room),...baseline,updatedAt:now},now,baseline);}
- delivered(room:Room,character:Character,now:number,text:string){const current=this.read(room,character,now);const upbeat=/기쁘|신나|좋아|완성/u.test(text),quiet=/차분|쉬|힘들/u.test(text);const bound=(n:number)=>Math.max(0,Math.min(100,n));const next={...current,energy:bound(current.energy+(upbeat?8:quiet?-6:0)),calm:bound(current.calm+(quiet?8:upbeat?-4:0)),focus:bound(current.focus+2),lastInteractionAt:now};this.store.put('interaction_states',next);return next;}
+  constructor(private store: Repository) {}
+  read(room: Room, character: Character, now: number) {
+    const baseline = { calm: 50, energy: character.traits.energy, focus: 50 };
+    return decay(
+      this.store.get<InteractionState>('interaction_states', stateKey(room)) ?? {
+        id: stateKey(room),
+        ...baseline,
+        updatedAt: now,
+      },
+      now,
+      baseline,
+    );
+  }
+  delivered(room: Room, character: Character, now: number, text: string) {
+    const current = this.read(room, character, now);
+    const upbeat = /기쁘|신나|좋아|완성/u.test(text),
+      quiet = /차분|쉬|힘들/u.test(text);
+    const bound = (n: number) => Math.max(0, Math.min(100, n));
+    const next = {
+      ...current,
+      energy: bound(current.energy + (upbeat ? 8 : quiet ? -6 : 0)),
+      calm: bound(current.calm + (quiet ? 8 : upbeat ? -4 : 0)),
+      focus: bound(current.focus + 2),
+      lastInteractionAt: now,
+    };
+    this.store.put('interaction_states', next);
+    return next;
+  }
 }

@@ -1,11 +1,326 @@
-import {OperationsPage} from './Operations.js';import {ConnectionsPage} from './Connections.js';import {MemoriesPage} from './Memories.js';import {CharactersPage} from './Characters.js';import {Chat} from './Chat.js';import {useEffect,useState,type FormEvent,type ReactNode} from 'react';import {Shell} from './layout.js';import {api,errorText,type User} from './api.js';
-export interface Room {id:string;name:string;kind:'personal'|'group'|'temporary';ownerId:string;characterId:string;revision:number;archived?:boolean;rating:number;}
-export function RoomSettings({room,user,onChange}:{room:Room;user:User;onChange:()=>void}){const [members,setMembers]=useState<{id:string;userId:string;role:string}[]>([]),[directory,setDirectory]=useState<{id:string;name:string}[]>([]),[error,setError]=useState('');const refresh=()=>{void Promise.all([api<typeof members>(`/rooms/${room.id}/members`),api<typeof directory>('/directory')]).then(([m,d])=>{setMembers(m);setDirectory(d);}).catch(e=>setError(errorText(e)));};useEffect(refresh,[room.id]);const change=(path:string,method:string,body?:unknown)=>{void api(path,method,body).then(()=>{refresh();onChange();}).catch(e=>setError(errorText(e)));};return <section><h3>참여자</h3>{members.map(m=><div className="toolbar" key={m.id}><span>{directory.find(d=>d.id===m.userId)?.name??m.userId}</span><span className="badge">{m.role}</span>{room.ownerId===user.id&&m.userId!==room.ownerId&&<button onClick={()=>change(`/rooms/${room.id}/members/${m.userId}`,'DELETE')}>제외</button>}</div>)}{room.kind==='group'&&room.ownerId===user.id&&<label>참여자 추가<select aria-label="참여자 추가" value="" onChange={e=>{if(e.target.value)change(`/rooms/${room.id}/members`,'POST',{userId:e.target.value});}}><option value="">계정 선택</option>{directory.filter(d=>!members.some(m=>m.userId===d.id)).map(d=><option value={d.id} key={d.id}>{d.name}</option>)}</select></label>}{error&&<p role="alert" className="error">{error}</p>}</section>;}
-export function Workspace({user,onLogout}:{user:User;onLogout:()=>void}){const [view,setView]=useState<'chat'|'characters'|'memories'|'connections'|'operations'>('chat');const [rooms,setRooms]=useState<Room[]>([]),[selected,setSelected]=useState<string>(),[query,setQuery]=useState(''),[archived,setArchived]=useState(false),[creating,setCreating]=useState(false),[error,setError]=useState(''),[deleting,setDeleting]=useState(false),[version,setVersion]=useState(0);const room=rooms.find(r=>r.id===selected);const refresh=()=>setVersion(v=>v+1);
- useEffect(()=>{const abort=new AbortController();api<Room[]>('/rooms?q='+encodeURIComponent(query),'GET',undefined,abort.signal).then(list=>{setRooms(list);setSelected(current=>current&&list.some(r=>r.id===current)?current:list.find(r=>!r.archived)?.id);}).catch(e=>{if(!abort.signal.aborted)setError(errorText(e));});return ()=>abort.abort();},[query,version]);
- async function create(e:FormEvent<HTMLFormElement>){e.preventDefault();const data=new FormData(e.currentTarget);try{const room=await api<Room>('/rooms','POST',{name:String(data.get('name')),kind:String(data.get('kind'))});setCreating(false);setSelected(room.id);refresh();}catch(e){setError(errorText(e));}}
- async function change(method:string,body?:unknown){if(!room)return;try{await api('/rooms/'+room.id,method,body);if(method==='DELETE')setSelected(undefined);setDeleting(false);refresh();}catch(e){setError(errorText(e));}}
- const sidebar=<><button className="primary" onClick={()=>setCreating(true)}>＋ 새 대화</button><label><span className="sr-only">대화 검색</span><input value={query} placeholder="대화 검색" onChange={e=>setQuery(e.target.value)}/></label><div className="toolbar"><button className="text-button" onClick={()=>setArchived(!archived)}>{archived?'진행 중인 대화':'보관한 대화'}</button><span className="muted">{rooms.filter(r=>Boolean(r.archived)===archived).length}</span></div><div className="room-list">{rooms.filter(r=>Boolean(r.archived)===archived).map(r=><button key={r.id} className={selected===r.id?'active':''} onClick={()=>{setSelected(r.id);setView('chat');}}>{r.name}<small>{r.kind==='group'?'그룹':r.kind==='temporary'?'임시 · 로그아웃하면 내용 삭제':'개인'}</small></button>)}</div><hr className="divider"/><nav className="nav"><button className={view==='characters'?'active':''} onClick={()=>setView('characters')}>캐릭터 보관함</button><button className={view==='memories'?'active':''} onClick={()=>setView('memories')}>기억 검토</button><button className={view==='connections'?'active':''} onClick={()=>setView('connections')}>계정 · 방 설정</button>{user.role==='owner'&&<button className={view==='operations'?'active':''} onClick={()=>setView('operations')}>운영 상태</button>}</nav></>;
- const content:ReactNode=room?<><header className="room-header"><div><h2>{room.name}</h2><small className="muted">{room.kind==='temporary'?'저장되지 않는 임시 대화':room.kind==='group'?'함께 나누는 그룹 대화':'개인 대화'}</small></div>{room.ownerId===user.id&&<div className="toolbar"><button onClick={()=>void change('PATCH',{archived:!room.archived})}>{room.archived?'보관 해제':'보관'}</button><button onClick={()=>setDeleting(true)}>삭제</button></div>}</header><Chat key={room.id} room={room} user={user} onChange={refresh}/></>:<main className="empty"><h1>새 대화를 만들어 보세요</h1><button className="primary" onClick={()=>setCreating(true)}>새 대화</button></main>;
- return <><Shell user={user} onLogout={onLogout} sidebar={sidebar} details={room?<><span className="eyebrow">대화 정보</span><h2>{room.name}</h2><RoomSettings room={room} user={user} onChange={refresh}/></>:undefined}>{error&&<div role="alert" className="error panel">{error}<button onClick={()=>setError('')}>닫기</button></div>}{view==='operations'&&user.role==='owner'?<OperationsPage/>:view==='connections'?<ConnectionsPage user={user} room={room} onChange={refresh} onLogout={onLogout}/>:view==='memories'?<MemoriesPage room={room} user={user}/>:view==='characters'?<CharactersPage user={user} room={room} onAssigned={refresh}/>:content}</Shell>{creating&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="새 대화"><h2>새 대화</h2><form onSubmit={create}><label>대화 이름<input autoFocus name="name" required maxLength={100}/></label><label>대화 방식<select name="kind"><option value="personal">개인 대화</option><option value="group">그룹 대화</option><option value="temporary">임시 대화</option></select></label><div className="toolbar"><button className="primary">만들기</button><button type="button" onClick={()=>setCreating(false)}>취소</button></div></form></section></div>}{deleting&&room&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="대화 삭제"><h2>대화를 삭제할까요?</h2><p>이 방의 대화·기억·예약이 함께 삭제돼요. 그룹의 다른 참여자에게도 적용돼요.</p><div className="toolbar"><button onClick={()=>void change('DELETE')}>삭제</button><button onClick={()=>setDeleting(false)}>취소</button></div></section></div>}</>;
+import { OperationsPage } from './Operations.js';
+import { ConnectionsPage } from './Connections.js';
+import { MemoriesPage } from './Memories.js';
+import { CharactersPage } from './Characters.js';
+import { Chat } from './Chat.js';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Shell } from './layout.js';
+import { api, errorText, type User } from './api.js';
+export interface Room {
+  id: string;
+  name: string;
+  kind: 'personal' | 'group' | 'temporary';
+  ownerId: string;
+  characterId: string;
+  revision: number;
+  archived?: boolean;
+  rating: number;
+}
+export function RoomSettings({
+  room,
+  user,
+  onChange,
+}: {
+  room: Room;
+  user: User;
+  onChange: () => void;
+}) {
+  const [members, setMembers] = useState<{ id: string; userId: string; role: string }[]>([]),
+    [directory, setDirectory] = useState<{ id: string; name: string }[]>([]),
+    [error, setError] = useState('');
+  const refresh = () => {
+    void Promise.all([
+      api<typeof members>(`/rooms/${room.id}/members`),
+      api<typeof directory>('/directory'),
+    ])
+      .then(([m, d]) => {
+        setMembers(m);
+        setDirectory(d);
+      })
+      .catch((e) => setError(errorText(e)));
+  };
+  useEffect(refresh, [room.id]);
+  const change = (path: string, method: string, body?: unknown) => {
+    void api(path, method, body)
+      .then(() => {
+        refresh();
+        onChange();
+      })
+      .catch((e) => setError(errorText(e)));
+  };
+  return (
+    <section>
+      <h3>참여자</h3>
+      {members.map((m) => (
+        <div className="toolbar" key={m.id}>
+          <span>{directory.find((d) => d.id === m.userId)?.name ?? m.userId}</span>
+          <span className="badge">{m.role}</span>
+          {room.ownerId === user.id && m.userId !== room.ownerId && (
+            <button onClick={() => change(`/rooms/${room.id}/members/${m.userId}`, 'DELETE')}>
+              제외
+            </button>
+          )}
+        </div>
+      ))}
+      {room.kind === 'group' && room.ownerId === user.id && (
+        <label>
+          참여자 추가
+          <select
+            aria-label="참여자 추가"
+            value=""
+            onChange={(e) => {
+              if (e.target.value)
+                change(`/rooms/${room.id}/members`, 'POST', { userId: e.target.value });
+            }}
+          >
+            <option value="">계정 선택</option>
+            {directory
+              .filter((d) => !members.some((m) => m.userId === d.id))
+              .map((d) => (
+                <option value={d.id} key={d.id}>
+                  {d.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+export function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const [view, setView] = useState<
+    'chat' | 'characters' | 'memories' | 'connections' | 'operations'
+  >('chat');
+  const [rooms, setRooms] = useState<Room[]>([]),
+    [selected, setSelected] = useState<string>(),
+    [query, setQuery] = useState(''),
+    [archived, setArchived] = useState(false),
+    [creating, setCreating] = useState(false),
+    [error, setError] = useState(''),
+    [deleting, setDeleting] = useState(false),
+    [version, setVersion] = useState(0);
+  const room = rooms.find((r) => r.id === selected);
+  const refresh = () => setVersion((v) => v + 1);
+  useEffect(() => {
+    const abort = new AbortController();
+    api<Room[]>('/rooms?q=' + encodeURIComponent(query), 'GET', undefined, abort.signal)
+      .then((list) => {
+        setRooms(list);
+        setSelected((current) =>
+          current && list.some((r) => r.id === current)
+            ? current
+            : list.find((r) => !r.archived)?.id,
+        );
+      })
+      .catch((e) => {
+        if (!abort.signal.aborted) setError(errorText(e));
+      });
+    return () => abort.abort();
+  }, [query, version]);
+  async function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    try {
+      const room = await api<Room>('/rooms', 'POST', {
+        name: String(data.get('name')),
+        kind: String(data.get('kind')),
+      });
+      setCreating(false);
+      setSelected(room.id);
+      refresh();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  async function change(method: string, body?: unknown) {
+    if (!room) return;
+    try {
+      await api('/rooms/' + room.id, method, body);
+      if (method === 'DELETE') setSelected(undefined);
+      setDeleting(false);
+      refresh();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  const sidebar = (
+    <>
+      <button className="primary" onClick={() => setCreating(true)}>
+        ＋ 새 대화
+      </button>
+      <label>
+        <span className="sr-only">대화 검색</span>
+        <input value={query} placeholder="대화 검색" onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <div className="toolbar">
+        <button className="text-button" onClick={() => setArchived(!archived)}>
+          {archived ? '진행 중인 대화' : '보관한 대화'}
+        </button>
+        <span className="muted">
+          {rooms.filter((r) => Boolean(r.archived) === archived).length}
+        </span>
+      </div>
+      <div className="room-list">
+        {rooms
+          .filter((r) => Boolean(r.archived) === archived)
+          .map((r) => (
+            <button
+              key={r.id}
+              className={selected === r.id ? 'active' : ''}
+              onClick={() => {
+                setSelected(r.id);
+                setView('chat');
+              }}
+            >
+              {r.name}
+              <small>
+                {r.kind === 'group'
+                  ? '그룹'
+                  : r.kind === 'temporary'
+                    ? '임시 · 로그아웃하면 내용 삭제'
+                    : '개인'}
+              </small>
+            </button>
+          ))}
+      </div>
+      <hr className="divider" />
+      <nav className="nav">
+        <button
+          className={view === 'characters' ? 'active' : ''}
+          onClick={() => setView('characters')}
+        >
+          캐릭터 보관함
+        </button>
+        <button className={view === 'memories' ? 'active' : ''} onClick={() => setView('memories')}>
+          기억 검토
+        </button>
+        <button
+          className={view === 'connections' ? 'active' : ''}
+          onClick={() => setView('connections')}
+        >
+          계정 · 방 설정
+        </button>
+        {user.role === 'owner' && (
+          <button
+            className={view === 'operations' ? 'active' : ''}
+            onClick={() => setView('operations')}
+          >
+            운영 상태
+          </button>
+        )}
+      </nav>
+    </>
+  );
+  const content: ReactNode = room ? (
+    <>
+      <header className="room-header">
+        <div>
+          <h2>{room.name}</h2>
+          <small className="muted">
+            {room.kind === 'temporary'
+              ? '저장되지 않는 임시 대화'
+              : room.kind === 'group'
+                ? '함께 나누는 그룹 대화'
+                : '개인 대화'}
+          </small>
+        </div>
+        {room.ownerId === user.id && (
+          <div className="toolbar">
+            <button onClick={() => void change('PATCH', { archived: !room.archived })}>
+              {room.archived ? '보관 해제' : '보관'}
+            </button>
+            <button onClick={() => setDeleting(true)}>삭제</button>
+          </div>
+        )}
+      </header>
+      <Chat key={room.id} room={room} user={user} onChange={refresh} />
+    </>
+  ) : (
+    <main className="empty">
+      <h1>새 대화를 만들어 보세요</h1>
+      <button className="primary" onClick={() => setCreating(true)}>
+        새 대화
+      </button>
+    </main>
+  );
+  return (
+    <>
+      <Shell
+        user={user}
+        onLogout={onLogout}
+        sidebar={sidebar}
+        details={
+          room ? (
+            <>
+              <span className="eyebrow">대화 정보</span>
+              <h2>{room.name}</h2>
+              <RoomSettings room={room} user={user} onChange={refresh} />
+            </>
+          ) : undefined
+        }
+      >
+        {error && (
+          <div role="alert" className="error panel">
+            {error}
+            <button onClick={() => setError('')}>닫기</button>
+          </div>
+        )}
+        {view === 'operations' && user.role === 'owner' ? (
+          <OperationsPage />
+        ) : view === 'connections' ? (
+          <ConnectionsPage user={user} room={room} onChange={refresh} onLogout={onLogout} />
+        ) : view === 'memories' ? (
+          <MemoriesPage room={room} user={user} />
+        ) : view === 'characters' ? (
+          <CharactersPage user={user} room={room} onAssigned={refresh} />
+        ) : (
+          content
+        )}
+      </Shell>
+      {creating && (
+        <div className="modal-backdrop">
+          <section className="modal" role="dialog" aria-modal="true" aria-label="새 대화">
+            <h2>새 대화</h2>
+            <form onSubmit={create}>
+              <label>
+                대화 이름
+                <input autoFocus name="name" required maxLength={100} />
+              </label>
+              <label>
+                대화 방식
+                <select name="kind">
+                  <option value="personal">개인 대화</option>
+                  <option value="group">그룹 대화</option>
+                  <option value="temporary">임시 대화</option>
+                </select>
+              </label>
+              <div className="toolbar">
+                <button className="primary">만들기</button>
+                <button type="button" onClick={() => setCreating(false)}>
+                  취소
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+      {deleting && room && (
+        <div className="modal-backdrop">
+          <section className="modal" role="dialog" aria-modal="true" aria-label="대화 삭제">
+            <h2>대화를 삭제할까요?</h2>
+            <p>이 방의 대화·기억·예약이 함께 삭제돼요. 그룹의 다른 참여자에게도 적용돼요.</p>
+            <div className="toolbar">
+              <button onClick={() => void change('DELETE')}>삭제</button>
+              <button onClick={() => setDeleting(false)}>취소</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
+  );
 }

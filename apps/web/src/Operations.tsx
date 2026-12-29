@@ -1,9 +1,313 @@
-import {useEffect,useState} from 'react';import {api,errorText} from './api.js';
-interface Status {service:string;provider:string;platforms:Record<string,{enabled:boolean;connection:string}>;uncertainDeliveries:number;}
-interface Usage {calls:number;tokens:number;currencyCost:number|null;byProvider:Record<string,{calls:number;tokens:number}>;errors:{id:string;category:string;at:number;provider:string}[];}
-interface Delivery {id:string;status:string;platform:string;remoteId?:string;reasonCode?:string;}
-export function OperationsPage(){const [status,setStatus]=useState<Status>(),[usage,setUsage]=useState<Usage>(),[deliveries,setDeliveries]=useState<Delivery[]>([]),[settings,setSettings]=useState<{rating:number;limits:{dailyCalls:number};generation:{maxTokens:number};images?:{enabled:boolean;configured:boolean;provider:string;dailyLimit:number}}>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[selected,setSelected]=useState<Delivery>(),[remoteId,setRemoteId]=useState('');
- const load=()=>{void Promise.all([api<Status>('/admin/status'),api<Usage>('/admin/usage'),api<Delivery[]>('/admin/deliveries'),api<NonNullable<typeof settings>>('/admin/settings')]).then(([s,u,d,c])=>{setStatus(s);setUsage(u);setDeliveries(d);setSettings(c);}).catch(e=>setError(errorText(e)));};useEffect(()=>{load();const id=setInterval(load,10000);return ()=>clearInterval(id);},[]);
- async function change(path:string,method:string,body:unknown){setBusy(true);try{await api(path,method,body);load();setNotice('운영 설정을 반영했어요.');setSelected(undefined);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
- return <main className="panel feature-page"><span className="eyebrow">OPERATIONS</span><div className="toolbar"><h1>운영 상태</h1><button onClick={load}>새로고침</button></div>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}<p>현재 텍스트 공급자: <strong>{status?.provider??'확인 중'}</strong>. 인증 정보와 개인 메시지 본문은 표시하지 않아요.</p><div className="character-grid">{Object.entries(status?.platforms??{}).map(([name,p])=><section className="card" key={name}><h2>{name}</h2><span className="tag">{p.connection}</span><p>{p.enabled?'입력·알림 사용':'입력·알림 중지'}</p><button disabled={busy} onClick={()=>void change('/admin/settings','PATCH',{platform:name,enabled:!p.enabled})}>{p.enabled?'플랫폼 중지':'다시 시작'}</button></section>)}</div><section className="card"><h2>사용량과 한도</h2><div className="metric-grid"><div><strong>{usage?.calls??0}</strong><span>누적 호출</span></div><div><strong>{usage?.tokens??0}</strong><span>기록된 토큰</span></div><div><strong>{status?.uncertainDeliveries??0}</strong><span>미확정 전송</span></div></div><p className="muted">통화 비용은 가격표를 설정하기 전에는 추정하지 않아요. 모의 공급자와 실제 사용량을 구분해 확인하세요.</p><table className="data-table"><thead><tr><th>공급자</th><th>호출</th><th>토큰</th></tr></thead><tbody>{Object.entries(usage?.byProvider??{}).map(([p,u])=><tr key={p}><td>{p}</td><td>{u.calls}</td><td>{u.tokens}</td></tr>)}</tbody></table>{settings&&<form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);void change('/admin/settings','PATCH',{dailyCalls:Number(data.get('dailyCalls')),maxTokens:Number(data.get('maxTokens')),rating:Number(data.get('rating'))});}}><div className="form-grid"><label>하루 호출 한도<input name="dailyCalls" type="number" min={1} max={100000} defaultValue={settings.limits.dailyCalls} key={'calls'+settings.limits.dailyCalls}/></label><label>호출당 출력 토큰 한도<input name="maxTokens" type="number" min={80} max={16384} defaultValue={settings.generation.maxTokens} key={'tokens'+settings.generation.maxTokens}/></label><label>서버 표현 상한<select name="rating" defaultValue={settings.rating} key={'rating'+settings.rating}>{[0,12,15,17].map(r=><option key={r} value={r}>{r===0?'전체':r}</option>)}</select></label></div><button className="primary" disabled={busy}>한도 저장</button></form>}</section><section className="card"><h2>이미지 생성</h2><p>공급자: {settings?.images?.provider??'disabled'} · 하루 {settings?.images?.dailyLimit??10}장</p><p className="muted">{settings?.images?.configured?'독립된 이미지 공급자가 설정돼 있어요.':'서버에서 이미지 공급자·모델·키를 설정해야 사용할 수 있어요.'}</p><label className="check-label"><input type="checkbox" checked={settings?.images?.enabled??false} disabled={busy} onChange={e=>void change('/admin/settings','PATCH',{imagesEnabled:e.target.checked})}/>이미지 생성 사용</label></section><section className="card"><h2>전송 기록</h2><p className="muted">미확정 결과는 외부 플랫폼의 실제 기록을 확인한 뒤 표시하세요. 이 작업은 메시지를 다시 보내지 않아요.</p>{deliveries.length===0&&<p>아직 전송 기록이 없어요.</p>}<table className="data-table"><thead><tr><th>플랫폼</th><th>상태</th><th>원격 참조</th><th>확인</th></tr></thead><tbody>{deliveries.map(d=><tr key={d.id}><td>{d.platform}</td><td>{d.status}</td><td className="break-word">{d.remoteId??'—'}</td><td>{d.status==='unknown'&&<button onClick={()=>{setSelected(d);setRemoteId('');}}>실제 기록 대조</button>}</td></tr>)}</tbody></table></section><section className="card"><h2>최근 오류</h2>{usage?.errors.length?usage.errors.slice(-20).reverse().map(e=><p key={e.id}>{e.provider} · {e.category} · {new Date(e.at).toLocaleString('ko-KR')}</p>):<p>기록된 공급자 오류가 없어요.</p>}</section>{selected&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="전송 결과 확인"><h2>외부 전송 기록을 확인했나요?</h2><label>확인한 원격 메시지 ID · 선택<input value={remoteId} onChange={e=>setRemoteId(e.target.value)}/></label><div className="toolbar"><button disabled={busy} onClick={()=>void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`,'PATCH',{status:'sent',...(remoteId?{remoteId}:{})})}>전송된 것을 확인했어요</button><button disabled={busy} onClick={()=>void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`,'PATCH',{status:'failed'})}>전송되지 않은 것을 확인했어요</button><button onClick={()=>setSelected(undefined)}>취소</button></div></section></div>}</main>;
+import { useEffect, useState } from 'react';
+import { api, errorText } from './api.js';
+interface Status {
+  service: string;
+  provider: string;
+  platforms: Record<string, { enabled: boolean; connection: string }>;
+  uncertainDeliveries: number;
+}
+interface Usage {
+  calls: number;
+  tokens: number;
+  currencyCost: number | null;
+  byProvider: Record<string, { calls: number; tokens: number }>;
+  errors: { id: string; category: string; at: number; provider: string }[];
+}
+interface Delivery {
+  id: string;
+  status: string;
+  platform: string;
+  remoteId?: string;
+  reasonCode?: string;
+}
+export function OperationsPage() {
+  const [status, setStatus] = useState<Status>(),
+    [usage, setUsage] = useState<Usage>(),
+    [deliveries, setDeliveries] = useState<Delivery[]>([]),
+    [settings, setSettings] = useState<{
+      rating: number;
+      limits: { dailyCalls: number };
+      generation: { maxTokens: number };
+      images?: { enabled: boolean; configured: boolean; provider: string; dailyLimit: number };
+    }>(),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [notice, setNotice] = useState(''),
+    [selected, setSelected] = useState<Delivery>(),
+    [remoteId, setRemoteId] = useState('');
+  const load = () => {
+    void Promise.all([
+      api<Status>('/admin/status'),
+      api<Usage>('/admin/usage'),
+      api<Delivery[]>('/admin/deliveries'),
+      api<NonNullable<typeof settings>>('/admin/settings'),
+    ])
+      .then(([s, u, d, c]) => {
+        setStatus(s);
+        setUsage(u);
+        setDeliveries(d);
+        setSettings(c);
+      })
+      .catch((e) => setError(errorText(e)));
+  };
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 10000);
+    return () => clearInterval(id);
+  }, []);
+  async function change(path: string, method: string, body: unknown) {
+    setBusy(true);
+    try {
+      await api(path, method, body);
+      load();
+      setNotice('운영 설정을 반영했어요.');
+      setSelected(undefined);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="panel feature-page">
+      <span className="eyebrow">OPERATIONS</span>
+      <div className="toolbar">
+        <h1>운영 상태</h1>
+        <button onClick={load}>새로고침</button>
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      <p>
+        현재 텍스트 공급자: <strong>{status?.provider ?? '확인 중'}</strong>. 인증 정보와 개인
+        메시지 본문은 표시하지 않아요.
+      </p>
+      <div className="character-grid">
+        {Object.entries(status?.platforms ?? {}).map(([name, p]) => (
+          <section className="card" key={name}>
+            <h2>{name}</h2>
+            <span className="tag">{p.connection}</span>
+            <p>{p.enabled ? '입력·알림 사용' : '입력·알림 중지'}</p>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void change('/admin/settings', 'PATCH', { platform: name, enabled: !p.enabled })
+              }
+            >
+              {p.enabled ? '플랫폼 중지' : '다시 시작'}
+            </button>
+          </section>
+        ))}
+      </div>
+      <section className="card">
+        <h2>사용량과 한도</h2>
+        <div className="metric-grid">
+          <div>
+            <strong>{usage?.calls ?? 0}</strong>
+            <span>누적 호출</span>
+          </div>
+          <div>
+            <strong>{usage?.tokens ?? 0}</strong>
+            <span>기록된 토큰</span>
+          </div>
+          <div>
+            <strong>{status?.uncertainDeliveries ?? 0}</strong>
+            <span>미확정 전송</span>
+          </div>
+        </div>
+        <p className="muted">
+          통화 비용은 가격표를 설정하기 전에는 추정하지 않아요. 모의 공급자와 실제 사용량을 구분해
+          확인하세요.
+        </p>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>공급자</th>
+              <th>호출</th>
+              <th>토큰</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(usage?.byProvider ?? {}).map(([p, u]) => (
+              <tr key={p}>
+                <td>{p}</td>
+                <td>{u.calls}</td>
+                <td>{u.tokens}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {settings && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              void change('/admin/settings', 'PATCH', {
+                dailyCalls: Number(data.get('dailyCalls')),
+                maxTokens: Number(data.get('maxTokens')),
+                rating: Number(data.get('rating')),
+              });
+            }}
+          >
+            <div className="form-grid">
+              <label>
+                하루 호출 한도
+                <input
+                  name="dailyCalls"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  defaultValue={settings.limits.dailyCalls}
+                  key={'calls' + settings.limits.dailyCalls}
+                />
+              </label>
+              <label>
+                호출당 출력 토큰 한도
+                <input
+                  name="maxTokens"
+                  type="number"
+                  min={80}
+                  max={16384}
+                  defaultValue={settings.generation.maxTokens}
+                  key={'tokens' + settings.generation.maxTokens}
+                />
+              </label>
+              <label>
+                서버 표현 상한
+                <select
+                  name="rating"
+                  defaultValue={settings.rating}
+                  key={'rating' + settings.rating}
+                >
+                  {[0, 12, 15, 17].map((r) => (
+                    <option key={r} value={r}>
+                      {r === 0 ? '전체' : r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button className="primary" disabled={busy}>
+              한도 저장
+            </button>
+          </form>
+        )}
+      </section>
+      <section className="card">
+        <h2>이미지 생성</h2>
+        <p>
+          공급자: {settings?.images?.provider ?? 'disabled'} · 하루{' '}
+          {settings?.images?.dailyLimit ?? 10}장
+        </p>
+        <p className="muted">
+          {settings?.images?.configured
+            ? '독립된 이미지 공급자가 설정돼 있어요.'
+            : '서버에서 이미지 공급자·모델·키를 설정해야 사용할 수 있어요.'}
+        </p>
+        <label className="check-label">
+          <input
+            type="checkbox"
+            checked={settings?.images?.enabled ?? false}
+            disabled={busy}
+            onChange={(e) =>
+              void change('/admin/settings', 'PATCH', { imagesEnabled: e.target.checked })
+            }
+          />
+          이미지 생성 사용
+        </label>
+      </section>
+      <section className="card">
+        <h2>전송 기록</h2>
+        <p className="muted">
+          미확정 결과는 외부 플랫폼의 실제 기록을 확인한 뒤 표시하세요. 이 작업은 메시지를 다시
+          보내지 않아요.
+        </p>
+        {deliveries.length === 0 && <p>아직 전송 기록이 없어요.</p>}
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>플랫폼</th>
+              <th>상태</th>
+              <th>원격 참조</th>
+              <th>확인</th>
+            </tr>
+          </thead>
+          <tbody>
+            {deliveries.map((d) => (
+              <tr key={d.id}>
+                <td>{d.platform}</td>
+                <td>{d.status}</td>
+                <td className="break-word">{d.remoteId ?? '—'}</td>
+                <td>
+                  {d.status === 'unknown' && (
+                    <button
+                      onClick={() => {
+                        setSelected(d);
+                        setRemoteId('');
+                      }}
+                    >
+                      실제 기록 대조
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section className="card">
+        <h2>최근 오류</h2>
+        {usage?.errors.length ? (
+          usage.errors
+            .slice(-20)
+            .reverse()
+            .map((e) => (
+              <p key={e.id}>
+                {e.provider} · {e.category} · {new Date(e.at).toLocaleString('ko-KR')}
+              </p>
+            ))
+        ) : (
+          <p>기록된 공급자 오류가 없어요.</p>
+        )}
+      </section>
+      {selected && (
+        <div className="modal-backdrop">
+          <section className="modal" role="dialog" aria-modal="true" aria-label="전송 결과 확인">
+            <h2>외부 전송 기록을 확인했나요?</h2>
+            <label>
+              확인한 원격 메시지 ID · 선택
+              <input value={remoteId} onChange={(e) => setRemoteId(e.target.value)} />
+            </label>
+            <div className="toolbar">
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`, 'PATCH', {
+                    status: 'sent',
+                    ...(remoteId ? { remoteId } : {}),
+                  })
+                }
+              >
+                전송된 것을 확인했어요
+              </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`, 'PATCH', {
+                    status: 'failed',
+                  })
+                }
+              >
+                전송되지 않은 것을 확인했어요
+              </button>
+              <button onClick={() => setSelected(undefined)}>취소</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </main>
+  );
 }

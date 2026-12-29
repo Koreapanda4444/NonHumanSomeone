@@ -1,11 +1,123 @@
-import {sendAttachments} from './delivery.js';import type {MediaService} from '../../../storage/src/media.js';import {sendChunks} from './delivery.js';import {DiscordSettings} from './settings.js';import {sendFailure} from '../../../core/src/failures.js';import {DiscordCommands,parseCommand,type Command} from './commands.js';import type {Engine} from '../../../core/src/engine.js';import {incomingSchema,type IncomingEvent} from '../../../core/src/types.js';import {BurstBuffer} from '../../../core/src/bursts.js';
-export interface DiscordPolicy {guilds:Set<string>;channels:Set<string>;dmUsers:Set<string>;admins:Set<string>;adminRoles:Set<string>;voiceChannels?:Set<string>;}
-export interface DiscordInput {id:string;accountId:string;senderId:string;bot:boolean;guildId?:string;channelId:string;parentChannelId?:string;threadId?:string;text:string;mentioned:boolean;replyTo?:string;replyToBot?:boolean;roles?:string[];voiceChannelId?:string;voiceParticipants?:string[];send:(text:string,reply?:boolean)=>Promise<string>;react?:(emoji:string)=>Promise<void>;sendFiles?:(text:string,files:{name:string;bytes:Uint8Array}[])=>Promise<string>;}
-export function allowed(input:DiscordInput,policy:DiscordPolicy){return !input.bot&&(input.guildId?policy.guilds.has(input.guildId)&&policy.channels.has(input.parentChannelId??input.channelId):policy.dmUsers.has(input.senderId));}
-export function discordEvent(input:DiscordInput,at:number):IncomingEvent{return incomingSchema.parse({eventId:input.id,platform:'discord',accountId:input.accountId,roomId:input.guildId?input.guildId+':'+(input.parentChannelId??input.channelId):input.channelId,threadId:input.threadId,guildId:input.guildId,senderId:input.senderId,text:input.text.replace(new RegExp(`<@!?${input.accountId}>`,'g'),'').trim(),occurredAt:at,direct:!input.guildId,mentioned:input.mentioned,bot:input.bot,replyTo:input.replyTo,replyToBot:input.replyToBot??false,otherTarget:Boolean(input.replyTo&&!input.replyToBot),kind:input.text.trim().startsWith('!')?'command':'message'});}
+import { sendAttachments } from './delivery.js';
+import type { MediaService } from '../../../storage/src/media.js';
+import { sendChunks } from './delivery.js';
+import { DiscordSettings } from './settings.js';
+import { sendFailure } from '../../../core/src/failures.js';
+import { DiscordCommands, parseCommand, type Command } from './commands.js';
+import type { Engine } from '../../../core/src/engine.js';
+import { incomingSchema, type IncomingEvent } from '../../../core/src/types.js';
+import { BurstBuffer } from '../../../core/src/bursts.js';
+export interface DiscordPolicy {
+  guilds: Set<string>;
+  channels: Set<string>;
+  dmUsers: Set<string>;
+  admins: Set<string>;
+  adminRoles: Set<string>;
+  voiceChannels?: Set<string>;
+}
+export interface DiscordInput {
+  id: string;
+  accountId: string;
+  senderId: string;
+  bot: boolean;
+  guildId?: string;
+  channelId: string;
+  parentChannelId?: string;
+  threadId?: string;
+  text: string;
+  mentioned: boolean;
+  replyTo?: string;
+  replyToBot?: boolean;
+  roles?: string[];
+  voiceChannelId?: string;
+  voiceParticipants?: string[];
+  send: (text: string, reply?: boolean) => Promise<string>;
+  react?: (emoji: string) => Promise<void>;
+  sendFiles?: (text: string, files: { name: string; bytes: Uint8Array }[]) => Promise<string>;
+}
+export function allowed(input: DiscordInput, policy: DiscordPolicy) {
+  return (
+    !input.bot &&
+    (input.guildId
+      ? policy.guilds.has(input.guildId) &&
+        policy.channels.has(input.parentChannelId ?? input.channelId)
+      : policy.dmUsers.has(input.senderId))
+  );
+}
+export function discordEvent(input: DiscordInput, at: number): IncomingEvent {
+  return incomingSchema.parse({
+    eventId: input.id,
+    platform: 'discord',
+    accountId: input.accountId,
+    roomId: input.guildId
+      ? input.guildId + ':' + (input.parentChannelId ?? input.channelId)
+      : input.channelId,
+    threadId: input.threadId,
+    guildId: input.guildId,
+    senderId: input.senderId,
+    text: input.text.replace(new RegExp(`<@!?${input.accountId}>`, 'g'), '').trim(),
+    occurredAt: at,
+    direct: !input.guildId,
+    mentioned: input.mentioned,
+    bot: input.bot,
+    replyTo: input.replyTo,
+    replyToBot: input.replyToBot ?? false,
+    otherTarget: Boolean(input.replyTo && !input.replyToBot),
+    kind: input.text.trim().startsWith('!') ? 'command' : 'message',
+  });
+}
 export class DiscordAdapter {
- voice?:{command:(input:DiscordInput,args:string[],admin:boolean)=>Promise<string>};readonly bursts:BurstBuffer;constructor(readonly engine:Engine,readonly policy:DiscordPolicy,delay=1500,readonly media?:MediaService){this.bursts=new BurstBuffer(delay);}
- async command(input:DiscordInput,command:Command){if(!allowed(input,this.policy))return;const text=await new DiscordCommands(this.engine,this.policy,this.voice).execute(input,command);if(text)await input.send(text);return text;}
- async handle(input:DiscordInput){if(!allowed(input,this.policy))return;const event=discordEvent(input,this.engine.clock.now());if(!event.text)return;const command=parseCommand(event.text);if(command)return this.command(input,command);const settings=new DiscordSettings(this.engine.store);if(input.guildId&&settings.get(input.guildId).disabled)return;settings.apply(this.engine.roomFor(event));const merged=await this.bursts.push(event);if(!merged)return;const turn=await this.engine.receive(merged,async(text,turn)=>{if(turn?.attachmentIds?.length){if(!this.media)throw Error('Attachment storage unavailable');return sendAttachments(this.engine,merged,input,turn,this.media);}if(text==='👍'&&input.react){await input.react(text);return 'reaction:'+input.id;}return sendChunks(this.engine.outbox,merged,input,text,()=>!turn||this.engine.deliveryAllowed(turn));});if(turn)await sendFailure(this.engine,merged,turn,text=>input.send(text));return turn;}
- stop(){this.bursts.cancel();}
+  voice?: { command: (input: DiscordInput, args: string[], admin: boolean) => Promise<string> };
+  readonly bursts: BurstBuffer;
+  constructor(
+    readonly engine: Engine,
+    readonly policy: DiscordPolicy,
+    delay = 1500,
+    readonly media?: MediaService,
+  ) {
+    this.bursts = new BurstBuffer(delay);
+  }
+  async command(input: DiscordInput, command: Command) {
+    if (!allowed(input, this.policy)) return;
+    const text = await new DiscordCommands(this.engine, this.policy, this.voice).execute(
+      input,
+      command,
+    );
+    if (text) await input.send(text);
+    return text;
+  }
+  async handle(input: DiscordInput) {
+    if (!allowed(input, this.policy)) return;
+    const event = discordEvent(input, this.engine.clock.now());
+    if (!event.text) return;
+    const command = parseCommand(event.text);
+    if (command) return this.command(input, command);
+    const settings = new DiscordSettings(this.engine.store);
+    if (input.guildId && settings.get(input.guildId).disabled) return;
+    settings.apply(this.engine.roomFor(event));
+    const merged = await this.bursts.push(event);
+    if (!merged) return;
+    const turn = await this.engine.receive(merged, async (text, turn) => {
+      if (turn?.attachmentIds?.length) {
+        if (!this.media) throw Error('Attachment storage unavailable');
+        return sendAttachments(this.engine, merged, input, turn, this.media);
+      }
+      if (text === '👍' && input.react) {
+        await input.react(text);
+        return 'reaction:' + input.id;
+      }
+      return sendChunks(
+        this.engine.outbox,
+        merged,
+        input,
+        text,
+        () => !turn || this.engine.deliveryAllowed(turn),
+      );
+    });
+    if (turn) await sendFailure(this.engine, merged, turn, (text) => input.send(text));
+    return turn;
+  }
+  stop() {
+    this.bursts.cancel();
+  }
 }
