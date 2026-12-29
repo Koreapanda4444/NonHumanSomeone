@@ -23,3 +23,24 @@ when sent through the normal conversation flow.
 
 A mock provider or a WAV fixture does not verify a real microphone, audio device,
 model access, network speech quality or Discord voice connectivity.
+
+## Discord voice
+
+Explicitly allow DISCORD_ALLOWED_VOICE_CHANNELS and enable GuildVoiceStates.
+A designated administrator in that channel uses !voice start. Each current
+participant then uses !voice consent in the allowed text channel. The bot joins
+and receives audio only after unanimous consent. Start, pause and stop states are
+announced in that text channel. !voice stop stops capture and playback immediately.
+Any membership change pauses capture, discards buffered audio and aborts pending
+speech. A new participant must consent before listening resumes. Sessions and
+consents are not restored automatically after a process restart.
+
+Utterances are bounded, transcribed and queued in speaker order. Replies use the
+same engine and a validated AI speech provider. PCM and Opus buffers are not saved.
+Discord speech reception depends on the voice library's receive implementation;
+its maintainers note that reception is not documented by Discord and stable
+support is not guaranteed. Real account, DAVE, device and channel behavior must
+therefore be tested on the designated private server before use.
+
+[Voice library contract](https://discord.js.org/docs/packages/voice/main) ·
+[Connection lifecycle](https://discordjs.guide/voice/voice-connections)
