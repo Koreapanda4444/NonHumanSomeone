@@ -11,7 +11,7 @@ export class Engine {
  turns(roomId:string){return (this.temporary.get(roomId)?.store??this.store).list<Turn>('turns').filter(t=>t.roomId===roomId);}
  roomFor(e:IncomingEvent):Room{
   const id=e.platform==='web'?e.roomId:roomKey(e);let room=this.store.get<Room>('rooms',id);
-  if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:actorFor(this.store,e),platform:e.platform,accountId:e.accountId,...(e.guildId?{guildId:e.guildId}:{}),characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:actorFor(this.store,e),role:'owner'});}
+  if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:actorFor(this.store,e),platform:e.platform,accountId:e.accountId,externalRoomId:e.roomId,externalUserId:e.senderId,...(e.threadId?{threadId:e.threadId}:{}),...(e.guildId?{guildId:e.guildId}:{}),characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:actorFor(this.store,e),role:'owner'});}
   return room;
  }
  async receive(e:IncomingEvent,send:(text:string)=>Promise<void|string>=async()=>{}):Promise<Turn|undefined>{
