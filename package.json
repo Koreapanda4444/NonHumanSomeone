@@ -1,0 +1,28 @@
+{
+  "name": "non-human-someone",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/apps/server/src/main.js",
+    "console": "tsx apps/console/src/main.ts"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "zod": "^4.3.5"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "tsx": "^4.21.0",
+    "@types/node": "^24.10.0",
+    "@types/express": "^5.0.6"
+  }
+}
