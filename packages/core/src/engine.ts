@@ -1,5 +1,5 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {budgetHistory} from './search.js';import {MemoryService} from './memory.js';import {identityKey} from './scopes.js';import {MemoryRepository} from './transient.js';import {recent} from './history.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {SummaryService} from './summaries.js';import {budgetHistory} from './search.js';import {MemoryService} from './memory.js';import {identityKey} from './scopes.js';import {MemoryRepository} from './transient.js';import {recent} from './history.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
  private temporary=new Map<string,Engine>();
@@ -33,7 +33,7 @@ export class Engine {
     this.store.transaction(()=>{this.store.put('turns',turn);this.outbox.enqueue({actionId:turn.id,sourceEventId:record.id,destination:{platform:e.platform,accountId:e.accountId,roomId:e.roomId,...(e.threadId?{threadId:e.threadId}:{})},kind:'text',payloadRef:turn.id,policyVersion:room.policyVersion},turn.text);});
     const delivered=await this.outbox.dispatch(turn.id,async action=>send(action.text),()=>this.store.get<Room>('rooms',room.id)?.policyVersion===room.policyVersion);turn={...turn,status:delivered.status,reasonCode:delivered.reasonCode};
    }catch(error){const code=error instanceof Error&&['billing','authentication','daily_limit','invalid_response','rating_input','rating_output'].includes(error.message)?error.message:'generation_failed';turn={...turn,text:'',status:'failed',reasonCode:code};}
-   this.store.put('turns',turn);return turn;
+   this.store.put('turns',turn);if(turn.status==='sent')new SummaryService(this.store).consider({actorId:actorFor(this.store,e),room,now:at,cap});return turn;
   });
  }
 }

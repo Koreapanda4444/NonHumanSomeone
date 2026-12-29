@@ -13,5 +13,5 @@ export class MemoryService {
  approve(actorId:string,id:string){const m=this.owned(actorId,id);if(m.status!=='candidate')throw Error('Memory is not a candidate');const updated={...m,status:'approved'};this.store.put('memories',updated);return updated;}
  owned(actorId:string,id:string){const m=this.store.get<Memory>('memories',id);if(!m||m.ownerId!==actorId)throw Error('Forbidden memory');return m;}
  search(context:ReadContext,query:string,budget=5000){return searchMemories(this.readable(context),query,budget);}
- readable(context:ReadContext){return this.store.list<Memory>('memories').filter(m=>canRead(this.store,m,context));}
+ readable(context:ReadContext){return [...this.store.list<Memory>('memories'),...this.store.list<Memory>('summaries')].filter(m=>canRead(this.store,m,context));}
 }
