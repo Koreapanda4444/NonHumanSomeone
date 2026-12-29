@@ -2,7 +2,7 @@ import {resolve} from 'node:path';import {registerDevices} from './devices.js';i
 declare global {namespace Express {interface Request {user?:User;sessionId?:string;}}}
 export class ApiError extends Error {constructor(readonly status:number,message:string){super(message);}}
 export const owner=(req:Request,_res:Response,next:NextFunction)=>req.user?.role==='owner'?next():next(new ApiError(403,'Owner required'));
-export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;}
+export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;}
 export function createApp(deps:AppDependencies){const {store,engine}=deps;const now=deps.now??(()=>Date.now());const auth=new Auth(store,deps.setupToken,now);const app=express();app.disable('x-powered-by');
  app.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});next();});
  app.use(express.json({limit:'1mb'}));
