@@ -1,17 +1,17 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
  readonly inbox:Inbox; readonly outbox:Outbox;
  constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock){if(!store.get('characters','heesu'))new CharacterCatalog(store).create(heesu);this.inbox=new Inbox(store);this.outbox=new Outbox(store);}
  roomFor(e:IncomingEvent):Room{
   const id=e.platform==='web'?e.roomId:roomKey(e);let room=this.store.get<Room>('rooms',id);
-  if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:e.senderId,platform:e.platform,accountId:e.accountId,characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:e.senderId,role:'owner'});}
+  if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:actorFor(this.store,e),platform:e.platform,accountId:e.accountId,characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:actorFor(this.store,e),role:'owner'});}
   return room;
  }
  async receive(e:IncomingEvent,send:(text:string)=>Promise<void>=async()=>{}):Promise<Turn|undefined>{
   return this.inbox.receive(e,async record=>{
-   const room=this.roomFor(e);const character=new CharacterCatalog(this.store).revision(room.characterId,room.revision);const cap=ceiling(room.rating,character.rating,this.store.get<{id:string;value:number}>('settings','server-rating')?.value??0,this.store.get<{id:string;value:number}>('settings','user-rating:'+e.senderId)?.value??0);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+30*86400000,sourceEventId:record.id};
+   const room=this.roomFor(e);if(!isMember(this.store,room.id,actorFor(this.store,e))){if(e.platform==='web'||room.kind==='personal')throw Error('Forbidden room');this.store.put('members',{id:JSON.stringify([room.id,actorFor(this.store,e)]),roomId:room.id,userId:actorFor(this.store,e),role:'member'});}const character=new CharacterCatalog(this.store).revision(room.characterId,room.revision);const cap=ceiling(room.rating,character.rating,this.store.get<{id:string;value:number}>('settings','server-rating')?.value??0,this.store.get<{id:string;value:number}>('settings','user-rating:'+e.senderId)?.value??0);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+30*86400000,sourceEventId:record.id};
    const user:Turn={...base,id:record.id+':user',senderId:e.senderId,role:'user',text:e.text,sequence:record.sequence*2,status:permitted(e.text,cap)?'sent':'failed',...(e.replyTo?{replyTo:e.replyTo}:{})};this.store.put('turns',user);
    const history=this.store.list<Turn>('turns').filter(t=>t.roomId===room.id&&t.segment===room.segment&&t.rating<=cap&&t.status==='sent'&&t.id!==user.id).slice(-20);
    let turn:Turn={...base,id:record.id+':assistant',senderId:room.characterId,role:'assistant',text:'',sequence:record.sequence*2+1,status:'generating'};this.store.put('turns',turn);
