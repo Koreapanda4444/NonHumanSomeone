@@ -8,7 +8,7 @@ export class GovernedProvider implements TextProvider {
   for(let attempt=0;attempt<3;attempt++){
    input.signal?.throwIfAborted();const at=this.clock.now();const start=new Date(at).setUTCHours(0,0,0,0);
    const usage:Usage={id:randomUUID(),provider:this.name,at,tokens:0,status:'reserved'};
-   this.store.transaction(()=>{if(this.store.list<Usage>('usage').filter(x=>x.at>=start&&x.provider===this.name).length>=this.dailyCalls)throw new ProviderError('daily_limit');this.store.put('usage',usage);});
+   this.store.transaction(()=>{if(this.store.list<Usage>('usage').filter(x=>x.at>=start&&x.provider===this.name).length>=(this.store.get<{id:string;dailyCalls:number}>('settings','usage-limits')?.dailyCalls??this.dailyCalls))throw new ProviderError('daily_limit');this.store.put('usage',usage);});
    try{const result=await this.provider.generate(request);this.store.put('usage',{...usage,tokens:result.tokens,status:'success'});
     if(!result.text.trim()||result.incomplete||incomplete(result.text)){
      if(repair||attempt===2)throw new ProviderError('invalid_response');repair=true;request={...input,messages:[...input.messages,{role:'user',content:'Write one complete nonempty reply to the last user message. Replace the incomplete answer; return only the final answer.'}]};continue;
