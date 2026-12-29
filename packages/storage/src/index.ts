@@ -21,6 +21,6 @@ export class SqliteRepository implements Repository {
  list<T extends Entity>(table:Table):T[]{return this.db.prepare(`SELECT data FROM ${this.table(table)} ORDER BY rowid`).all().map(row=>JSON.parse(String(row.data)) as T);}
  put<T extends Entity>(table:Table,value:T){if(!value.id)throw Error('Missing entity ID');this.db.prepare(`INSERT INTO ${this.table(table)}(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(value.id,JSON.stringify(value));}
  remove(table:Table,id:string){this.db.prepare(`DELETE FROM ${this.table(table)} WHERE id=?`).run(id);}
- transaction<T>(work:()=>T):T{if(this.depth)return work();this.db.exec('BEGIN IMMEDIATE');this.depth++;try{const result=work();this.db.exec('COMMIT');return result;}catch(e){this.db.exec('ROLLBACK');throw e;}finally{this.depth--;}}
+ transaction<T>(work:()=>T):T{if(this.depth)return work();this.db.exec('BEGIN IMMEDIATE');this.depth++;try{const result=work();if(result&&typeof (result as {then?:unknown}).then==='function')throw Error('SQLite transactions must be synchronous');this.db.exec('COMMIT');return result;}catch(e){this.db.exec('ROLLBACK');throw e;}finally{this.depth--;}}
  close(){this.db.close();}
 }

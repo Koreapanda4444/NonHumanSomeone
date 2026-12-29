@@ -10,7 +10,7 @@ export class Schedules {
  async tick(now:number,send:(s:Schedule,allowed:()=>boolean)=>Promise<void>){
   for(const s of this.store.list<Schedule>('schedules').filter(s=>s.status==='queued'&&s.dueAt<=now)){
    const last=this.store.list<Schedule>('schedules').filter(x=>x.ownerId===s.ownerId&&x.kind==='followup'&&x.sentAt!==undefined).sort((a,b)=>(b.sentAt??0)-(a.sentAt??0))[0];
-   if(s.dueAt<this.startedAt||!this.allowed(s,now)||(s.kind==='followup'&&last&&now-last.sentAt!<86400000)){this.store.put('schedules',{...s,status:'missed'});continue;}
+   const room=this.store.get<Room>('rooms',s.roomId);const newInteraction=!last||this.store.list<{id:string;roomId:string;role:string;senderId:string;at:number}>('turns').some(t=>t.roomId===s.roomId&&t.role==='user'&&t.at>last.sentAt!&&(t.senderId===s.ownerId||(room?.ownerId===s.ownerId&&room?.externalUserId===t.senderId)));if((s.kind==='followup'&&!newInteraction)||s.dueAt<this.startedAt||!this.allowed(s,now)||(s.kind==='followup'&&last&&now-last.sentAt!<86400000)){this.store.put('schedules',{...s,status:'missed'});continue;}
    const claimed=this.store.transaction(()=>{const c=this.store.get<Schedule>('schedules',s.id)!;if(c.status!=='queued')return false;this.store.put('schedules',{...s,status:'sending'});return true;});if(!claimed)continue;
    try{if(!this.allowed(s,now))continue;await send(s,()=>this.allowed(s,now));const current=this.store.get<Schedule>('schedules',s.id)!;if(current.status!=='cancelled')this.store.put('schedules',{...s,status:'sent',sentAt:now});}catch{const current=this.store.get<Schedule>('schedules',s.id)!;if(current.status!=='cancelled')this.store.put('schedules',{...s,status:'unknown'});}
   }
