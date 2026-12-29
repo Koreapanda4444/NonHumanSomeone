@@ -3,7 +3,7 @@ export const platformSchema=z.enum(['web','discord','instagram']);
 export type Platform=z.infer<typeof platformSchema>;
 export const incomingSchema=z.object({
  eventId:z.string().min(1).max(200),platform:platformSchema,accountId:z.string().min(1),roomId:z.string().min(1),
- threadId:z.string().optional(),senderId:z.string().min(1),replyTo:z.string().optional(),occurredAt:z.number().finite(),
+ threadId:z.string().optional(),guildId:z.string().optional(),senderId:z.string().min(1),replyTo:z.string().optional(),occurredAt:z.number().finite(),
  kind:z.enum(['message','command','reaction','audio']).default('message'),text:z.string().max(20000).default(''),
  attachments:z.array(z.object({id:z.string(),mime:z.string()})).default([]),
  replyToBot:z.boolean().default(false),otherTarget:z.boolean().default(false),direct:z.boolean().default(true),mentioned:z.boolean().default(false),bot:z.boolean().default(false),
