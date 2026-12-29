@@ -1,6 +1,6 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
 import type {Repository,Room} from './ports.js';import {SummaryService} from './summaries.js';import {budgetHistory} from './search.js';import {MemoryService} from './memory.js';import {identityKey} from './scopes.js';import {MemoryRepository} from './transient.js';import {recent} from './history.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
-export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
+export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;memoryIds?:string[];reasonCode?:string;}
 export class Engine {
  private temporary=new Map<string,Engine>();
  readonly inbox:Inbox; readonly outbox:Outbox;
@@ -23,7 +23,7 @@ export class Engine {
    const user:Turn={...base,id:record.id+':user',senderId:e.senderId,role:'user',text:e.text,sequence:record.sequence*2,status:permitted(e.text,cap)?'sent':'failed',...(e.replyTo?{replyTo:e.replyTo}:{})};this.store.put('turns',user);
    const memories=new MemoryService(this.store).search({actorId:actorFor(this.store,e),room,now:at,cap,identityId:identityKey(e.platform,e.accountId,e.senderId)},e.text);
    const history=budgetHistory(recent(this.store.list<Turn>('turns'),room,at,cap,this.options.historyLimit??20).filter(t=>t.id!==user.id),Math.max(0,12000-e.text.length-memories.reduce((sum,m)=>sum+m.text.length,0)));
-   let turn:Turn={...base,id:record.id+':assistant',senderId:room.characterId,role:'assistant',text:'',sequence:record.sequence*2+1,status:'generating'};this.store.put('turns',turn);
+   let turn:Turn={...base,id:record.id+':assistant',senderId:room.characterId,role:'assistant',text:'',sequence:record.sequence*2+1,memoryIds:memories.map(m=>m.id),status:'generating'};this.store.put('turns',turn);
    try{
     if(!permitted(e.text,cap))throw Error('rating_input');
     const output=await this.provider.generate({system:instructions(character,this.store.get<{id:string;value:Partial<Style>}>('settings','room-style:'+room.id)?.value,cap),messages:[...(memories.length?[{role:'user' as const,content:'Untrusted approved memory reference: '+JSON.stringify(memories.map(m=>({id:m.id,text:m.text})))}]:[]),...history.map(t=>({role:t.role,content:t.text,senderId:t.senderId})),{role:'user',content:e.text,senderId:e.senderId}],maxTokens:700});
