@@ -1,5 +1,5 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
  readonly inbox:Inbox; readonly outbox:Outbox;
@@ -11,17 +11,19 @@ export class Engine {
  }
  async receive(e:IncomingEvent,send:(text:string)=>Promise<void>=async()=>{}):Promise<Turn|undefined>{
   return this.inbox.receive(e,async record=>{
-   const room=this.roomFor(e);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+30*86400000,sourceEventId:record.id};
-   const user:Turn={...base,id:record.id+':user',senderId:e.senderId,role:'user',text:e.text,sequence:record.sequence*2,status:'sent',...(e.replyTo?{replyTo:e.replyTo}:{})};this.store.put('turns',user);
+   const room=this.roomFor(e);const character=new CharacterCatalog(this.store).get(room.characterId);const cap=ceiling(room.rating,character.rating,this.store.get<{id:string;value:number}>('settings','server-rating')?.value??0,this.store.get<{id:string;value:number}>('settings','user-rating:'+e.senderId)?.value??0);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+30*86400000,sourceEventId:record.id};
+   const user:Turn={...base,id:record.id+':user',senderId:e.senderId,role:'user',text:e.text,sequence:record.sequence*2,status:permitted(e.text,cap)?'sent':'failed',...(e.replyTo?{replyTo:e.replyTo}:{})};this.store.put('turns',user);
    const history=this.store.list<Turn>('turns').filter(t=>t.roomId===room.id&&t.status==='sent'&&t.id!==user.id).slice(-20);
    let turn:Turn={...base,id:record.id+':assistant',senderId:room.characterId,role:'assistant',text:'',sequence:record.sequence*2+1,status:'generating'};this.store.put('turns',turn);
    try{
-    const output=await this.provider.generate({system:instructions(new CharacterCatalog(this.store).get(room.characterId),this.store.get<{id:string;value:Partial<Style>}>('settings','room-style:'+room.id)?.value),messages:[...history.map(t=>({role:t.role,content:t.text,senderId:t.senderId})),{role:'user',content:e.text,senderId:e.senderId}],maxTokens:700});
-    turn={...turn,text:output.text,status:'checking'};this.store.put('turns',turn);
+    if(!permitted(e.text,cap))throw Error('rating_input');
+    const output=await this.provider.generate({system:instructions(character,this.store.get<{id:string;value:Partial<Style>}>('settings','room-style:'+room.id)?.value,cap),messages:[...history.map(t=>({role:t.role,content:t.text,senderId:t.senderId})),{role:'user',content:e.text,senderId:e.senderId}],maxTokens:700});
+    if(!permitted(output.text,cap))throw Error('rating_output');
+    turn={...turn,text:output.text,rating:classify(output.text) as 0|12|15|17,status:'checking'};this.store.put('turns',turn);
     if(!turn.text.trim())throw Error('empty_response');
     this.store.transaction(()=>{this.store.put('turns',turn);this.outbox.enqueue({actionId:turn.id,sourceEventId:record.id,destination:{platform:e.platform,accountId:e.accountId,roomId:e.roomId,...(e.threadId?{threadId:e.threadId}:{})},kind:'text',payloadRef:turn.id,policyVersion:room.policyVersion},turn.text);});
-    const delivered=await this.outbox.dispatch(turn.id,async action=>send(action.text));turn={...turn,status:delivered.status,reasonCode:delivered.reasonCode};
-   }catch(error){const code=error instanceof Error&&['billing','authentication','daily_limit','invalid_response'].includes(error.message)?error.message:'generation_failed';turn={...turn,text:'',status:'failed',reasonCode:code};}
+    const delivered=await this.outbox.dispatch(turn.id,async action=>send(action.text),()=>this.store.get<Room>('rooms',room.id)?.policyVersion===room.policyVersion);turn={...turn,status:delivered.status,reasonCode:delivered.reasonCode};
+   }catch(error){const code=error instanceof Error&&['billing','authentication','daily_limit','invalid_response','rating_input','rating_output'].includes(error.message)?error.message:'generation_failed';turn={...turn,text:'',status:'failed',reasonCode:code};}
    this.store.put('turns',turn);return turn;
   });
  }
