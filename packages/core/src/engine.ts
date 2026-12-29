@@ -1,9 +1,9 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
- readonly inbox:Inbox;
- constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock){this.inbox=new Inbox(store);}
+ readonly inbox:Inbox; readonly outbox:Outbox;
+ constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock){this.inbox=new Inbox(store);this.outbox=new Outbox(store);}
  roomFor(e:IncomingEvent):Room{
   const id=e.platform==='web'?e.roomId:roomKey(e);let room=this.store.get<Room>('rooms',id);
   if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:e.senderId,platform:e.platform,accountId:e.accountId,characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:e.senderId,role:'owner'});}
@@ -18,7 +18,9 @@ export class Engine {
    try{
     const output=await this.provider.generate({system:'You are 희수, a fictional AI character. Reply in friendly Korean.',messages:[...history.map(t=>({role:t.role,content:t.text,senderId:t.senderId})),{role:'user',content:e.text,senderId:e.senderId}],maxTokens:700});
     turn={...turn,text:output.text,status:'checking'};this.store.put('turns',turn);
-    if(!turn.text.trim())throw Error('empty_response');await send(turn.text);turn={...turn,status:'sent'};
+    if(!turn.text.trim())throw Error('empty_response');
+    this.store.transaction(()=>{this.store.put('turns',turn);this.outbox.enqueue({actionId:turn.id,sourceEventId:record.id,destination:{platform:e.platform,accountId:e.accountId,roomId:e.roomId,...(e.threadId?{threadId:e.threadId}:{})},kind:'text',payloadRef:turn.id,policyVersion:room.policyVersion},turn.text);});
+    const delivered=await this.outbox.dispatch(turn.id,async action=>send(action.text));turn={...turn,status:delivered.status,reasonCode:delivered.reasonCode};
    }catch{turn={...turn,text:'',status:'failed',reasonCode:'generation_or_delivery_failed'};}
    this.store.put('turns',turn);return turn;
   });
