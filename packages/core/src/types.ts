@@ -6,7 +6,7 @@ export const incomingSchema=z.object({
  threadId:z.string().optional(),senderId:z.string().min(1),replyTo:z.string().optional(),occurredAt:z.number().finite(),
  kind:z.enum(['message','command','reaction','audio']).default('message'),text:z.string().max(20000).default(''),
  attachments:z.array(z.object({id:z.string(),mime:z.string()})).default([]),
- direct:z.boolean().default(true),mentioned:z.boolean().default(false),bot:z.boolean().default(false),
+ replyToBot:z.boolean().default(false),otherTarget:z.boolean().default(false),direct:z.boolean().default(true),mentioned:z.boolean().default(false),bot:z.boolean().default(false),
 }).strict();
 export type IncomingEvent=z.infer<typeof incomingSchema>;
 export type Rating=0|12|15|17;
