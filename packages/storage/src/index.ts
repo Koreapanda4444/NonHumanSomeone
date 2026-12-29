@@ -1,3 +1,4 @@
+import type { RevocationJournal } from './journal.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -34,7 +35,10 @@ export const tables: Table[] = [
 export class SqliteRepository implements Repository {
   readonly db: DatabaseSync;
   private depth = 0;
-  constructor(filename = ':memory:') {
+  constructor(
+    filename = ':memory:',
+    readonly journal?: RevocationJournal,
+  ) {
     if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(filename);
     this.db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
@@ -70,6 +74,7 @@ export class SqliteRepository implements Repository {
   }
   put<T extends Entity>(table: Table, value: T) {
     if (!value.id) throw Error('Missing entity ID');
+    this.journal?.observe('put', table, value.id, value, this.get(table, value.id));
     this.db
       .prepare(
         `INSERT INTO ${this.table(table)}(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`,
@@ -77,6 +82,7 @@ export class SqliteRepository implements Repository {
       .run(value.id, JSON.stringify(value));
   }
   remove(table: Table, id: string) {
+    this.journal?.observe('remove', table, id);
     this.db.prepare(`DELETE FROM ${this.table(table)} WHERE id=?`).run(id);
   }
   transaction<T>(work: () => T): T {

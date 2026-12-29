@@ -112,10 +112,10 @@ export class MemoryService {
         });
     for (const grant of this.store.list<{ id: string; memoryId: string }>('grants'))
       if (grant.memoryId === memoryId) this.store.remove('grants', grant.id);
-    if (room && room.kind !== 'group')
+    if (room)
       this.store.put('rooms', {
         ...room,
-        segment: randomUUID(),
+        segment: room.kind === 'group' ? room.segment : randomUUID(),
         policyVersion: room.policyVersion + 1,
       });
   }

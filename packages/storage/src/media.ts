@@ -155,15 +155,39 @@ export class MediaService {
     if (!m || m.ownerId !== actorId) throw Error('Forbidden file');
     if (m.backend === 'ephemeral') this.ephemeral.delete(id);
     else {
-      await this.backends.get(m.backend)!.remove(m.key);
-      this.store.remove('media', id);
-      this.store.put('tombstones', {
-        id: 'media:' + id,
-        table: 'media',
-        entityId: id,
-        deleted: true,
-        at: this.now(),
+      this.store.transaction(() => {
+        this.store.put('settings', { id: 'media-orphan:' + id, backend: m.backend, key: m.key });
+        this.store.remove('media', id);
+        this.store.put('tombstones', {
+          id: 'media:' + id,
+          table: 'media',
+          entityId: id,
+          deleted: true,
+          at: this.now(),
+        });
       });
+      await this.cleanupOrphans();
+    }
+  }
+  enqueueRoomCleanup(roomId: string) {
+    for (const file of this.store.list<Media>('media').filter((m) => m.roomId === roomId))
+      this.store.put('settings', {
+        id: 'media-orphan:' + file.id,
+        backend: file.backend,
+        key: file.key,
+      });
+  }
+  async cleanupOrphans() {
+    for (const job of this.store.list<{ id: string; backend: string; key: string }>('settings')) {
+      if (!job.id.startsWith('media-orphan:')) continue;
+      try {
+        const backend = this.backends.get(job.backend);
+        if (!backend) continue;
+        await backend.remove(job.key);
+        this.store.remove('settings', job.id);
+      } catch {
+        // Access has already been revoked. Retry physical cleanup during maintenance.
+      }
     }
   }
   clearTemporary(actorId?: string) {
@@ -175,6 +199,7 @@ export class MediaService {
       if (m.expiresAt <= this.now()) await this.delete(m.ownerId, m.id);
     for (const [id, e] of this.ephemeral)
       if (e.media.expiresAt <= this.now()) this.ephemeral.delete(id);
+    await this.cleanupOrphans();
   }
   publicMetadata(media: Media) {
     const { key: _, backend: __, ownerId: ___, ...safe } = media;

@@ -29,7 +29,10 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     ),
   );
   app.delete('/api/v1/rooms/:id', (req, res) => {
-    deleteRoom(store, roomAccess(deps, req, undefined, true), now());
+    const room = roomAccess(deps, req, undefined, true);
+    deps.media?.enqueueRoomCleanup(room.id);
+    deleteRoom(store, room, now());
+    void deps.media?.cleanupOrphans();
     engine.clearTemporary(req.user!.id);
     res.json({ ok: true });
   });

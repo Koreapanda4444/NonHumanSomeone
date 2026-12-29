@@ -89,6 +89,12 @@ try {
   await page.getByRole('button', { name: '취소', exact: true }).first().click();
   await page.getByRole('button', { name: '운영 상태', exact: true }).click();
   await expect(page.getByRole('heading', { name: '사용량과 한도' })).toBeVisible();
+  await page.getByRole('button', { name: '지금 백업', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: '무결성 · 복구 조건 확인', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: '무결성 · 복구 조건 확인', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '무결성 확인 완료' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '대화 목록 열기' }).click();
   await page.locator('.room-list button').filter({ hasText: '브라우저 검증' }).click();

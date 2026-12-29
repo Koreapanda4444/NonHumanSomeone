@@ -20,7 +20,17 @@ interface Delivery {
   remoteId?: string;
   reasonCode?: string;
 }
+interface BackupItem {
+  id: string;
+  createdAt: number;
+  files: number;
+}
 export function OperationsPage() {
+  const [backups, setBackups] = useState<{ enabled: boolean; items: BackupItem[] }>({
+    enabled: false,
+    items: [],
+  });
+  const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState<Status>(),
     [usage, setUsage] = useState<Usage>(),
     [deliveries, setDeliveries] = useState<Delivery[]>([]),
@@ -36,6 +46,9 @@ export function OperationsPage() {
     [selected, setSelected] = useState<Delivery>(),
     [remoteId, setRemoteId] = useState('');
   const load = () => {
+    void api<typeof backups>('/admin/backups')
+      .then(setBackups)
+      .catch(() => {});
     void Promise.all([
       api<Status>('/admin/status'),
       api<Usage>('/admin/usage'),
@@ -272,6 +285,57 @@ export function OperationsPage() {
         ) : (
           <p>기록된 공급자 오류가 없어요.</p>
         )}
+      </section>
+      <section className="card">
+        <h2>백업과 복구</h2>
+        <p>DB 스냅샷과 필요한 파일을 보관해요. 기본 보존 기간은 7일이에요.</p>
+        <button
+          disabled={busy || !backups.enabled}
+          onClick={() => {
+            setBusy(true);
+            void api('/admin/backups', 'POST', {})
+              .then(() => {
+                load();
+                setBackupNotice('백업을 생성했어요.');
+              })
+              .catch((e) => setError(errorText(e)))
+              .finally(() => setBusy(false));
+          }}
+        >
+          지금 백업
+        </button>
+        {backupNotice && <p role="status">{backupNotice}</p>}
+        {backups.items.map((b) => (
+          <div className="card" key={b.id}>
+            <strong>{new Date(b.createdAt).toLocaleString('ko-KR')}</strong>
+            <p className="muted">
+              {b.id} · 파일 {b.files}개
+            </p>
+            <button
+              disabled={busy}
+              onClick={() => {
+                void api<{ restrictionsAfterSnapshot: number }>(
+                  `/admin/backups/${b.id}/verify`,
+                  'POST',
+                  {},
+                )
+                  .then((r) =>
+                    setBackupNotice(
+                      `무결성 확인 완료 · 스냅샷 이후 제한 변경 ${r.restrictionsAfterSnapshot}건을 복구 시 다시 적용해요.`,
+                    ),
+                  )
+                  .catch((e) => setError(errorText(e)));
+              }}
+            >
+              무결성 · 복구 조건 확인
+            </button>
+          </div>
+        ))}
+        <p className="muted">
+          복구는 서비스를 중지하고 새 데이터 폴더에서 실행해요. 최신 삭제·연결 해제 기록과 검증된
+          백업이 모두 필요해요. 복구 후 모든 외부 전송과 계정 공유는 꺼진 상태예요. 서버의 복구
+          설명서를 따라 다시 확인해 주세요.
+        </p>
       </section>
       {selected && (
         <div className="modal-backdrop">

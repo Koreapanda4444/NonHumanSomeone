@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { registerBackups } from './backups.js';
 import { registerVoice } from './voice.js';
 import { registerMedia } from './media.js';
 import { registerInstagram } from './instagram.js';
@@ -42,6 +43,7 @@ export interface AppDependencies {
   mediaLinks?: import('../../../packages/storage/src/media-links.js').MediaLinks;
   images?: import('../../../packages/core/src/images.js').ImageController;
   speech?: import('../../../packages/core/src/speech.js').SpeechService;
+  backups?: import('../../../packages/storage/src/backup.js').Backups;
 }
 export function createApp(deps: AppDependencies) {
   const { store, engine } = deps;
@@ -162,6 +164,7 @@ export function createApp(deps: AppDependencies) {
   app.post('/api/v1/invites', owner, (req, res) =>
     res.status(201).json({ token: auth.invite(req.user!.id), expiresIn: 86400 }),
   );
+  registerBackups(app, deps);
   registerMedia(app, deps);
   registerVoice(app, deps);
   registerRooms(app, deps);

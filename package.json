@@ -21,7 +21,9 @@
     "instagram:check": "node --import tsx scripts/instagram-check.ts",
     "format": "prettier --write \"{apps,packages,characters,scripts,tests}/**/*.{ts,tsx,mjs,css,json,html}\" \"{docs,ops}/**/*.md\" \"*.{json,md}\" \".github/**/*.yml\"",
     "format:check": "prettier --check \"{apps,packages,characters,scripts,tests}/**/*.{ts,tsx,mjs,css,json,html}\" \"{docs,ops}/**/*.md\" \"*.{json,md}\" \".github/**/*.yml\"",
-    "migrate": "node --import tsx scripts/migrate.ts"
+    "migrate": "node --import tsx scripts/migrate.ts",
+    "backup": "node --import tsx scripts/backup.ts",
+    "restore": "node --import tsx scripts/restore.ts"
   },
   "dependencies": {
     "express": "^5.2.1",

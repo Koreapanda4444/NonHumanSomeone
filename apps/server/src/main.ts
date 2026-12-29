@@ -1,3 +1,5 @@
+import { RevocationJournal } from '../../../packages/storage/src/journal.js';
+import { Backups, expireRecords } from '../../../packages/storage/src/backup.js';
 import { SpeechService } from '../../../packages/core/src/speech.js';
 import { FfmpegDecoder } from '../../../packages/providers/src/audio.js';
 import {
@@ -33,7 +35,8 @@ export function start() {
   const setupFile = join(config.DATA_DIR, 'bootstrap-code');
   if (!existsSync(setupFile))
     writeFileSync(setupFile, randomBytes(32).toString('base64url'), { mode: 0o600 });
-  const store = new SqliteRepository(join(config.DATA_DIR, 'nhs.sqlite'));
+  const journal = new RevocationJournal(join(config.DATA_DIR, 'revocations.jsonl'));
+  const store = new SqliteRepository(join(config.DATA_DIR, 'nhs.sqlite'), journal);
   const engine = new Engine(
     store,
     new GovernedProvider(createProvider(config), store, config.DAILY_CALLS),
@@ -130,7 +133,9 @@ export function start() {
         )
       : undefined,
   );
+  const backups = new Backups(store, media, join(config.DATA_DIR, 'backups'));
   const { app, schedules } = createApp({
+    backups,
     store,
     engine,
     speech,
@@ -153,9 +158,27 @@ export function start() {
     1000,
   );
   const instagramTimer = setInterval(() => void instagramAdapter?.drain(), 500);
+  const maintenance = async () => {
+    try {
+      expireRecords(store, Date.now());
+      await media.sweep();
+      const latest = (await backups.list())[0];
+      if (store.list('users').length && (!latest || Date.now() - latest.createdAt >= 86400000))
+        await backups.create();
+    } catch {
+      store.put('audit', {
+        id: 'maintenance:' + Date.now(),
+        category: 'maintenance_failed',
+        at: Date.now(),
+      });
+    }
+  };
+  const maintenanceTimer = setInterval(() => void maintenance(), 60000);
+  maintenanceTimer.unref();
   scheduleTimer.unref();
   instagramTimer.unref();
   lifecycle.onClose(async () => {
+    clearInterval(maintenanceTimer);
     clearInterval(scheduleTimer);
     clearInterval(instagramTimer);
     await platforms.stop();

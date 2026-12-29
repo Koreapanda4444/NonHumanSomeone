@@ -19,8 +19,10 @@ export function deleteRoom(store: Repository, room: Room, now: number) {
         id: string;
         roomId?: string;
         scopeId?: string;
-        event?: { roomId: string };
-        destination?: { roomId: string };
+        sourceEventId?: string;
+        payloadRef?: string;
+        event?: { roomId: string; accountId?: string; platform?: string; threadId?: string };
+        destination?: { roomId: string; accountId?: string; platform?: string; threadId?: string };
       }>(table)) {
         let scopeRoom = '';
         try {
@@ -30,9 +32,20 @@ export function deleteRoom(store: Repository, room: Room, now: number) {
           row.roomId === room.id ||
           scopeRoom === room.id ||
           row.event?.roomId === room.id ||
-          row.destination?.roomId === room.id
+          row.destination?.roomId === room.id ||
+          (row.event?.roomId === room.externalRoomId &&
+            row.event?.accountId === room.accountId &&
+            row.event?.platform === room.platform &&
+            (row.event?.threadId ?? '') === (room.threadId ?? '')) ||
+          (row.destination?.roomId === room.externalRoomId &&
+            row.destination?.accountId === room.accountId &&
+            row.destination?.platform === room.platform &&
+            (row.destination?.threadId ?? '') === (room.threadId ?? '')) ||
+          sources.has(row.sourceEventId ?? '') ||
+          sources.has(row.payloadRef ?? '')
         ) {
           sources.add(row.id);
+          if (row.sourceEventId) sources.add(row.sourceEventId);
           store.remove(table, row.id);
           store.put('tombstones', {
             id: table + ':' + row.id,
