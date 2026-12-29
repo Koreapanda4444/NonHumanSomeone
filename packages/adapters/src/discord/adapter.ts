@@ -78,6 +78,7 @@ export class DiscordAdapter {
     this.bursts = new BurstBuffer(delay);
   }
   async command(input: DiscordInput, command: Command) {
+    if (this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
     const text = await new DiscordCommands(this.engine, this.policy, this.voice).execute(
       input,
@@ -87,6 +88,7 @@ export class DiscordAdapter {
     return text;
   }
   async handle(input: DiscordInput) {
+    if (this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
     const event = discordEvent(input, this.engine.clock.now());
     if (!event.text) return;

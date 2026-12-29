@@ -33,6 +33,8 @@ export class Auth {
   createUser(name: string, password: string, role: User['role']) {
     if (!name.trim() || name.length > 80 || password.length < 12 || password.length > 256)
       throw Error('Name and password (12–256 characters) required');
+    if (this.store.list<User>('users').some((u) => u.name === name))
+      throw Error('Name already exists');
     const salt = randomBytes(16).toString('hex');
     const user: User = {
       id: token(),

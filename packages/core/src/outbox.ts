@@ -10,8 +10,11 @@ export interface OutboxRecord extends OutgoingAction {
 export class DeliveryCancelled extends Error {}
 export class DeliveryRejected extends Error {}
 export class Outbox {
-  constructor(readonly store: Repository) {
-    for (const x of store.list<OutboxRecord>('outbox'))
+  constructor(
+    readonly store: Repository,
+    recover = true,
+  ) {
+    for (const x of recover ? store.list<OutboxRecord>('outbox') : [])
       if (x.status === 'sending')
         store.put('outbox', { ...x, status: 'unknown', reasonCode: 'interrupted_delivery' });
   }
@@ -63,7 +66,9 @@ export class Outbox {
       };
     }
     this.store.transaction(() => {
-      this.store.put('outbox', { ...record, ...result });
+      const current = this.store.get<OutboxRecord>('outbox', id);
+      if (!current) return;
+      this.store.put('outbox', { ...current, ...result });
       this.store.put('deliveries', { id, ...result });
     });
     return result;

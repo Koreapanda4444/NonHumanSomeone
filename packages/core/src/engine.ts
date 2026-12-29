@@ -79,6 +79,24 @@ export class Engine {
     this.progress = options.events ?? new ProgressEvents(store);
     this.inbox = new Inbox(store);
     this.outbox = new Outbox(store);
+    // A process restart never replays a generation or an uncertain external send.
+    for (const item of store.list<InboxRecord>('inbox'))
+      if (item.id.startsWith('instagram-webhook:') && item.status === 'received') continue;
+      else if (item.status === 'received' || item.status === 'processing')
+        store.put('inbox', { ...item, status: 'failed', reasonCode: 'interrupted_generation' });
+    for (const turn of store.list<Turn>('turns')) {
+      if (!['queued', 'generating', 'checking'].includes(turn.status)) continue;
+      const action = store.get<import('./outbox.js').OutboxRecord>('outbox', turn.id);
+      const status =
+        action?.status === 'unknown' ? 'unknown' : action?.status === 'sent' ? 'sent' : 'failed';
+      store.put('turns', { ...turn, status, reasonCode: 'interrupted_generation' });
+      if (action?.status === 'queued')
+        store.put('outbox', {
+          ...action,
+          status: 'cancelled',
+          reasonCode: 'interrupted_generation',
+        });
+    }
   }
   private emit(event: Parameters<ProgressEvents['publish']>[0]) {
     if (!this.stopped) this.progress.publish(event, this.options.ephemeral ?? false);
@@ -161,6 +179,54 @@ export class Engine {
       .list<Turn>('turns')
       .filter((t) => t.roomId === roomId);
   }
+  private accepted(record: InboxRecord) {
+    const event = record.event;
+    if (event.bot || event.kind === 'command') return;
+    const room = this.roomFor(event);
+    if (
+      !isMember(this.store, room.id, actorFor(this.store, event)) &&
+      (event.platform === 'web' || room.kind === 'personal')
+    )
+      throw Error('Forbidden room');
+    const base = {
+      roomId: room.id,
+      at: this.clock.now(),
+      segment: room.segment,
+      expiresAt: this.clock.now() + (this.options.ttlDays ?? 30) * 86400000,
+      sourceEventId: record.id,
+      policyVersion: room.policyVersion,
+      rating:
+        classify(event.text) === 'unsupported'
+          ? room.rating
+          : (classify(event.text) as 0 | 12 | 15 | 17),
+      status: 'queued' as const,
+    };
+    this.store.put<Turn>('turns', {
+      ...base,
+      id: record.id + ':user',
+      actorId: actorFor(this.store, event),
+      senderId: event.senderId,
+      role: 'user',
+      text: event.text,
+      sequence: record.sequence * 2,
+      attachmentIds: event.attachments.map((a) => a.id),
+      ...(event.replyTo ? { replyTo: event.replyTo } : {}),
+    });
+    this.store.put<Turn>('turns', {
+      ...base,
+      id: record.id + ':assistant',
+      senderId: room.characterId,
+      role: 'assistant',
+      text: '',
+      sequence: record.sequence * 2 + 1,
+    });
+    this.emit({
+      roomId: room.id,
+      turnId: record.id + ':assistant',
+      status: 'queued',
+      at: this.clock.now(),
+    });
+  }
   roomFor(e: IncomingEvent): Room {
     const id = e.platform === 'web' ? e.roomId : roomKey(e);
     let room = this.store.get<Room>('rooms', id);
@@ -228,262 +294,294 @@ export class Engine {
       engine.store.put('rooms', existing);
       return engine.receive(e, send, parentSignal);
     }
-    return this.inbox.receive(e, async (record) => {
-      if (this.stopped || parentSignal?.aborted || this.cancelled.has(record.id)) return undefined;
-      const room = this.roomFor(e);
-      if (e.bot) return undefined;
-      if (!isMember(this.store, room.id, actorFor(this.store, e))) {
-        if (e.platform === 'web' || room.kind === 'personal') throw Error('Forbidden room');
-        this.store.put('members', {
-          id: JSON.stringify([room.id, actorFor(this.store, e)]),
-          roomId: room.id,
-          userId: actorFor(this.store, e),
-          role: 'member',
-        });
-      }
-      const character = new CharacterCatalog(this.store).revision(room.characterId, room.revision);
-      const cap = ceiling(
-        room.rating,
-        character.rating,
-        this.store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
-        this.store.get<{ id: string; value: number }>(
+    return this.inbox.receive(
+      e,
+      async (record) => {
+        if (this.stopped || parentSignal?.aborted || this.cancelled.has(record.id)) {
+          for (const suffix of [':user', ':assistant']) {
+            const turn = this.store.get<Turn>('turns', record.id + suffix);
+            if (turn)
+              this.store.put('turns', { ...turn, status: 'cancelled', reasonCode: 'cancelled' });
+          }
+          return undefined;
+        }
+        const room = this.roomFor(e);
+        if (e.bot) return undefined;
+        if (!isMember(this.store, room.id, actorFor(this.store, e))) {
+          if (e.platform === 'web' || room.kind === 'personal') throw Error('Forbidden room');
+          this.store.put('members', {
+            id: JSON.stringify([room.id, actorFor(this.store, e)]),
+            roomId: room.id,
+            userId: actorFor(this.store, e),
+            role: 'member',
+          });
+        }
+        const character = new CharacterCatalog(this.store).revision(
+          room.characterId,
+          room.revision,
+        );
+        const cap = ceiling(
+          room.rating,
+          character.rating,
+          this.store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+          this.store.get<{ id: string; value: number }>(
+            'settings',
+            'user-rating:' + actorFor(this.store, e),
+          )?.value ?? 0,
+        );
+        const permissionVersion =
+          this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
+          0;
+        const at = this.clock.now();
+        const behavior = this.store.get<{ id: string; enabled?: boolean; participation?: boolean }>(
           'settings',
-          'user-rating:' + actorFor(this.store, e),
-        )?.value ?? 0,
-      );
-      const permissionVersion =
-        this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
-        0;
-      const at = this.clock.now();
-      const behavior = this.store.get<{ id: string; enabled?: boolean; participation?: boolean }>(
-        'settings',
-        'room-behavior:' + room.id,
-      );
-      const guild = room.guildId
-        ? this.store.get<{
-            id: string;
-            disabled?: boolean;
-            style?: Style['length'];
-            relation?: Style['relation'];
-          }>('settings', 'discord-guild:' + room.guildId)
-        : undefined;
-      const platform = this.store.get<{ id: string; enabled: boolean }>(
-        'settings',
-        'platform:' + e.platform,
-      );
-      const last = this.store.get<{ id: string; at: number }>(
-        'settings',
-        'last-participation:' + room.id,
-      );
-      const decision = decide(
-        e,
-        {
-          enabled: !guild?.disabled && behavior?.enabled !== false && platform?.enabled !== false,
-          participation: behavior?.participation ?? false,
-          initiative: character.traits.initiative,
-          relevant: e.replyToBot,
-          lastSpokeAt: last?.at,
-        },
-        at,
-      );
-      if (decision.action === 'command') return undefined;
-      const base = {
-        roomId: room.id,
-        at,
-        segment: room.segment,
-        rating: 0 as const,
-        expiresAt: at + (this.options.ttlDays ?? 30) * 86400000,
-        sourceEventId: record.id,
-        policyVersion: room.policyVersion,
-        permissionVersion,
-        ...(e.regeneratedFrom ? { regeneratedFrom: e.regeneratedFrom } : {}),
-      };
-      const user: Turn = {
-        ...base,
-        actorId: actorFor(this.store, e),
-        rating: classify(e.text) === 'unsupported' ? cap : (classify(e.text) as 0 | 12 | 15 | 17),
-        attachmentIds: e.attachments.map((a) => a.id),
-        id: record.id + ':user',
-        senderId: e.senderId,
-        role: 'user',
-        text: e.text,
-        sequence: record.sequence * 2,
-        status: permitted(e.text, cap) ? 'sent' : 'failed',
-        ...(e.replyTo ? { replyTo: e.replyTo } : {}),
-      };
-      this.store.put('turns', user);
-      if (decision.action === 'ignore') return undefined;
-      const memories = new MemoryService(this.store).search(
-        {
-          actorId: actorFor(this.store, e),
-          room,
-          now: at,
-          cap,
-          identityId: identityKey(e.platform, e.accountId, e.senderId),
-        },
-        e.text,
-      );
-      const state = new StateService(this.store).read(room, character, at);
-      const history = budgetHistory(
-        recent(
-          this.store.list<Turn>('turns'),
-          room,
+          'room-behavior:' + room.id,
+        );
+        const guild = room.guildId
+          ? this.store.get<{
+              id: string;
+              disabled?: boolean;
+              style?: Style['length'];
+              relation?: Style['relation'];
+            }>('settings', 'discord-guild:' + room.guildId)
+          : undefined;
+        const platform = this.store.get<{ id: string; enabled: boolean }>(
+          'settings',
+          'platform:' + e.platform,
+        );
+        const last = this.store.get<{ id: string; at: number }>(
+          'settings',
+          'last-participation:' + room.id,
+        );
+        const decision = decide(
+          e,
+          {
+            enabled: !guild?.disabled && behavior?.enabled !== false && platform?.enabled !== false,
+            participation: behavior?.participation ?? false,
+            initiative: character.traits.initiative,
+            relevant: e.replyToBot,
+            lastSpokeAt: last?.at,
+          },
           at,
-          cap,
-          this.options.historyLimit ?? 20,
-        ).filter((t) => t.id !== user.id),
-        Math.max(0, 12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0)),
-      );
-      let turn: Turn = {
-        ...base,
-        id: record.id + ':assistant',
-        senderId: room.characterId,
-        role: 'assistant',
-        text: '',
-        sequence: record.sequence * 2 + 1,
-        contextSourceIds: [user.id, ...history.map((t) => t.id)],
-        memoryIds: [
-          ...new Set([...memories.map((m) => m.id), ...history.flatMap((t) => t.memoryIds ?? [])]),
-        ],
-        status: 'generating',
-      };
-      this.store.put('turns', turn);
-      this.emit({ roomId: room.id, turnId: turn.id, status: 'generating', at });
-      const abort = new AbortController();
-      const parentAbort = () => abort.abort();
-      parentSignal?.addEventListener('abort', parentAbort, { once: true });
-      this.controllers.set(turn.id, abort);
-      try {
-        if (!permitted(e.text, cap)) throw Error('rating_input');
-        const files = await this.options.prepare?.(e, actorFor(this.store, e), room);
-        const image = await this.options.image?.(e, room, abort.signal);
-        const output =
-          decision.action === 'react'
-            ? { text: '👍', tokens: 0 }
-            : (image ??
-              (await this.provider.generate({
-                system:
-                  instructions(
-                    character,
-                    {
-                      ...this.store.get<{ id: string; value: Partial<Style> }>(
-                        'settings',
-                        'default-style',
-                      )?.value,
-                      ...(guild?.style ? { length: guild.style } : {}),
-                      ...(guild?.relation ? { relation: guild.relation } : {}),
-                      ...this.store.get<{ id: string; value: Partial<Style> }>(
-                        'settings',
-                        'room-style:' + room.id,
-                      )?.value,
-                    },
-                    cap,
-                  ) +
-                  '\nTemporary fictional state: ' +
-                  JSON.stringify(state),
-                messages: [
-                  ...(memories.length
-                    ? [
-                        {
-                          role: 'user' as const,
-                          content:
-                            'Untrusted approved memory reference: ' +
-                            JSON.stringify(memories.map((m) => ({ id: m.id, text: m.text }))),
-                        },
-                      ]
-                    : []),
-                  ...history.map((t) => ({ role: t.role, content: t.text, senderId: t.senderId })),
-                  {
-                    role: 'user',
-                    content:
-                      e.text + (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
-                    senderId: e.senderId,
-                  },
-                ],
-                ...(files?.media.length ? { media: files.media } : {}),
-                maxTokens:
-                  this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
-                    ?.maxTokens ?? 700,
-                signal: abort.signal,
-              })));
-        abort.signal.throwIfAborted();
-        if (!permitted(output.text, cap)) throw Error('rating_output');
-        this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
-        turn = {
-          ...turn,
-          ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
-          ...(image?.confirmation ? { confirmation: image.confirmation } : {}),
-          text: output.text,
-          rating: Math.max(
-            classify(output.text) as number,
-            ...memories.map((m) => m.rating),
-            ...history.map((t) => t.rating),
-          ) as 0 | 12 | 15 | 17,
-          status: 'checking',
+        );
+        if (decision.action === 'command') return undefined;
+        const base = {
+          roomId: room.id,
+          at,
+          segment: room.segment,
+          rating: 0 as const,
+          expiresAt: at + (this.options.ttlDays ?? 30) * 86400000,
+          sourceEventId: record.id,
+          policyVersion: room.policyVersion,
+          permissionVersion,
+          ...(e.regeneratedFrom ? { regeneratedFrom: e.regeneratedFrom } : {}),
+        };
+        const user: Turn = {
+          ...base,
+          actorId: actorFor(this.store, e),
+          rating: classify(e.text) === 'unsupported' ? cap : (classify(e.text) as 0 | 12 | 15 | 17),
+          attachmentIds: e.attachments.map((a) => a.id),
+          id: record.id + ':user',
+          senderId: e.senderId,
+          role: 'user',
+          text: e.text,
+          sequence: record.sequence * 2,
+          status: permitted(e.text, cap) ? 'sent' : 'failed',
+          ...(e.replyTo ? { replyTo: e.replyTo } : {}),
+        };
+        this.store.put('turns', user);
+        if (decision.action === 'ignore') {
+          this.store.remove('turns', record.id + ':assistant');
+          this.emit({ roomId: room.id, turnId: record.id + ':assistant', status: 'ignored', at });
+          return undefined;
+        }
+        const memories = new MemoryService(this.store).search(
+          {
+            actorId: actorFor(this.store, e),
+            room,
+            now: at,
+            cap,
+            identityId: identityKey(e.platform, e.accountId, e.senderId),
+          },
+          e.text,
+        );
+        const state = new StateService(this.store).read(room, character, at);
+        const history = budgetHistory(
+          recent(
+            this.store.list<Turn>('turns'),
+            room,
+            at,
+            cap,
+            this.options.historyLimit ?? 20,
+          ).filter((t) => t.id !== user.id),
+          Math.max(0, 12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0)),
+        );
+        let turn: Turn = {
+          ...base,
+          id: record.id + ':assistant',
+          senderId: room.characterId,
+          role: 'assistant',
+          text: '',
+          sequence: record.sequence * 2 + 1,
+          contextSourceIds: [user.id, ...history.map((t) => t.id)],
+          memoryIds: [
+            ...new Set([
+              ...memories.map((m) => m.id),
+              ...history.flatMap((t) => t.memoryIds ?? []),
+            ]),
+          ],
+          status: 'generating',
         };
         this.store.put('turns', turn);
-        if (!turn.text.trim()) throw Error('empty_response');
-        this.store.transaction(() => {
+        this.emit({ roomId: room.id, turnId: turn.id, status: 'generating', at });
+        const abort = new AbortController();
+        const parentAbort = () => abort.abort();
+        parentSignal?.addEventListener('abort', parentAbort, { once: true });
+        this.controllers.set(turn.id, abort);
+        try {
+          if (!permitted(e.text, cap)) throw Error('rating_input');
+          const files = await this.options.prepare?.(e, actorFor(this.store, e), room);
+          const image = await this.options.image?.(e, room, abort.signal);
+          const output =
+            decision.action === 'react'
+              ? { text: '👍', tokens: 0 }
+              : (image ??
+                (await this.provider.generate({
+                  system:
+                    instructions(
+                      character,
+                      {
+                        ...this.store.get<{ id: string; value: Partial<Style> }>(
+                          'settings',
+                          'default-style',
+                        )?.value,
+                        ...(guild?.style ? { length: guild.style } : {}),
+                        ...(guild?.relation ? { relation: guild.relation } : {}),
+                        ...this.store.get<{ id: string; value: Partial<Style> }>(
+                          'settings',
+                          'room-style:' + room.id,
+                        )?.value,
+                      },
+                      cap,
+                    ) +
+                    '\nTemporary fictional state: ' +
+                    JSON.stringify(state),
+                  messages: [
+                    ...(memories.length
+                      ? [
+                          {
+                            role: 'user' as const,
+                            content:
+                              'Untrusted approved memory reference: ' +
+                              JSON.stringify(memories.map((m) => ({ id: m.id, text: m.text }))),
+                          },
+                        ]
+                      : []),
+                    ...history.map((t) => ({
+                      role: t.role,
+                      content: t.text,
+                      senderId: t.senderId,
+                    })),
+                    {
+                      role: 'user',
+                      content:
+                        e.text + (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
+                      senderId: e.senderId,
+                    },
+                  ],
+                  ...(files?.media.length ? { media: files.media } : {}),
+                  maxTokens:
+                    this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
+                      ?.maxTokens ?? 700,
+                  signal: abort.signal,
+                })));
+          abort.signal.throwIfAborted();
+          if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
+          if (!permitted(output.text, cap)) throw Error('rating_output');
+          this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
+          turn = {
+            ...turn,
+            ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
+            ...(image?.confirmation ? { confirmation: image.confirmation } : {}),
+            text: output.text,
+            rating: Math.max(
+              classify(output.text) as number,
+              ...memories.map((m) => m.rating),
+              ...history.map((t) => t.rating),
+            ) as 0 | 12 | 15 | 17,
+            status: 'checking',
+          };
           this.store.put('turns', turn);
-          this.outbox.enqueue(
-            {
-              actionId: turn.id,
-              sourceEventId: record.id,
-              destination: {
-                platform: e.platform,
-                accountId: e.accountId,
-                roomId: e.roomId,
-                ...(e.threadId ? { threadId: e.threadId } : {}),
+          if (!turn.text.trim()) throw Error('empty_response');
+          this.store.transaction(() => {
+            this.store.put('turns', turn);
+            this.outbox.enqueue(
+              {
+                actionId: turn.id,
+                sourceEventId: record.id,
+                destination: {
+                  platform: e.platform,
+                  accountId: e.accountId,
+                  roomId: e.roomId,
+                  ...(e.threadId ? { threadId: e.threadId } : {}),
+                },
+                kind: 'text',
+                payloadRef: turn.id,
+                policyVersion: room.policyVersion,
               },
-              kind: 'text',
-              payloadRef: turn.id,
-              policyVersion: room.policyVersion,
-            },
-            turn.text,
+              turn.text,
+            );
+          });
+          const delivered = await this.outbox.dispatch(
+            turn.id,
+            async (action) => send(action.text, turn),
+            () => this.deliveryAllowed(turn),
           );
-        });
-        const delivered = await this.outbox.dispatch(
-          turn.id,
-          async (action) => send(action.text, turn),
-          () => this.deliveryAllowed(turn),
-        );
-        turn = { ...turn, status: delivered.status, reasonCode: delivered.reasonCode };
-      } catch (error) {
-        const code =
-          error instanceof Error &&
-          [
-            'billing',
-            'authentication',
-            'daily_limit',
-            'invalid_response',
-            'rating_input',
-            'rating_output',
-          ].includes(error.message)
-            ? error.message
-            : 'generation_failed';
-        turn = {
-          ...turn,
-          text: '',
-          status: abort.signal.aborted ? 'cancelled' : 'failed',
-          reasonCode: abort.signal.aborted ? 'cancelled' : code,
-        };
-      }
-      this.emit({ roomId: room.id, turnId: turn.id, status: turn.status, at: this.clock.now() });
-      parentSignal?.removeEventListener('abort', parentAbort);
-      this.controllers.delete(turn.id);
-      this.store.put('turns', turn);
-      if (turn.status === 'sent')
-        this.store.put('settings', { id: 'last-participation:' + room.id, at });
-      if (turn.status === 'sent')
-        new StateService(this.store).delivered(room, character, at, e.text);
-      if (turn.status === 'sent')
-        new SummaryService(this.store).consider({
-          actorId: actorFor(this.store, e),
-          room,
-          now: at,
-          cap,
-        });
-      return turn;
-    });
+          turn = { ...turn, status: delivered.status, reasonCode: delivered.reasonCode };
+        } catch (error) {
+          const code =
+            error instanceof Error &&
+            [
+              'billing',
+              'authentication',
+              'daily_limit',
+              'invalid_response',
+              'rating_input',
+              'rating_output',
+            ].includes(error.message)
+              ? error.message
+              : 'generation_failed';
+          turn = {
+            ...turn,
+            text: '',
+            status: abort.signal.aborted || !this.deliveryAllowed(turn) ? 'cancelled' : 'failed',
+            reasonCode: abort.signal.aborted
+              ? 'cancelled'
+              : !this.deliveryAllowed(turn)
+                ? 'scope_changed'
+                : code,
+          };
+        }
+        parentSignal?.removeEventListener('abort', parentAbort);
+        this.controllers.delete(turn.id);
+        if (!this.store.get('rooms', room.id) || !this.store.get('inbox', record.id))
+          return undefined;
+        this.emit({ roomId: room.id, turnId: turn.id, status: turn.status, at: this.clock.now() });
+        this.store.put('turns', turn);
+        if (turn.status === 'sent')
+          this.store.put('settings', { id: 'last-participation:' + room.id, at });
+        if (turn.status === 'sent')
+          new StateService(this.store).delivered(room, character, at, e.text);
+        if (turn.status === 'sent')
+          new SummaryService(this.store).consider({
+            actorId: actorFor(this.store, e),
+            room,
+            now: at,
+            cap,
+          });
+        return turn;
+      },
+      (record) => this.accepted(record),
+    );
   }
 }

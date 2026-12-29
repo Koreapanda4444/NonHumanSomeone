@@ -133,8 +133,8 @@ export default function App() {
       user={session.user}
       onLogout={() => {
         void api('/session', 'DELETE')
-          .then(refresh)
-          .catch((e) => setError(errorText(e)));
+          .finally(refresh)
+          .catch(() => {});
       }}
     />
   );

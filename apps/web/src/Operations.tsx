@@ -3,6 +3,8 @@ import { api, errorText } from './api.js';
 interface Status {
   service: string;
   provider: string;
+  model: string;
+  interruptedRequests: number;
   platforms: Record<string, { enabled: boolean; connection: string }>;
   uncertainDeliveries: number;
 }
@@ -95,8 +97,15 @@ export function OperationsPage() {
       )}
       {notice && <p role="status">{notice}</p>}
       <p>
-        현재 텍스트 공급자: <strong>{status?.provider ?? '확인 중'}</strong>. 인증 정보와 개인
-        메시지 본문은 표시하지 않아요.
+        현재 텍스트 공급자:{' '}
+        <strong>
+          {status?.provider ?? '확인 중'} · {status?.model ?? ''}
+        </strong>
+        . 인증 정보와 개인 메시지 본문은 표시하지 않아요.
+      </p>
+      <p className="muted">
+        재시작으로 중단된 요청: {status?.interruptedRequests ?? 0}건. 생성·발송 중이던 요청은 자동
+        재생하지 않아요.
       </p>
       <div className="character-grid">
         {Object.entries(status?.platforms ?? {}).map(([name, p]) => (

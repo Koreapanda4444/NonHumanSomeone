@@ -73,6 +73,18 @@ try {
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await page.getByRole('button', { name: '미리보기', exact: true }).click();
   await expect(page.locator('.preview-response')).toContainText('모의');
+  const interests = page.getByLabel('관심사 · 쉼표로 구분', { exact: true });
+  await interests.fill('게임, ');
+  await expect(interests).toHaveValue('게임, ');
+  await interests.pressSequentially('피아노');
+  await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '새 버전을 저장' })).toBeVisible();
+  await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
+  await expect(interests).toHaveValue('게임, 피아노');
+  await page.getByLabel('이전 버전 비교').selectOption('1');
+  await page.getByRole('button', { name: '이 버전을 새 버전으로 복원', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '캐릭터 편집', exact: true })).toHaveCount(0);
+
   await page.getByRole('button', { name: '기억 검토', exact: true }).click();
   await page.getByText('대화에서 기억 저장하기', { exact: true }).click();
   await page.getByLabel('출처 메시지').selectOption({ index: 1 });
@@ -106,6 +118,14 @@ try {
   if (width.scroll > width.width + 1) throw Error('Mobile horizontal overflow');
   await page.getByRole('button', { name: '대화 목록 열기' }).click();
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+  await expect(page.getByRole('button', { name: '로그인', exact: true })).toBeVisible();
+
+  await page.getByLabel('이름', { exact: true }).fill('browser-owner');
+  await page.getByLabel('비밀번호', { exact: true }).fill('synthetic-browser-passphrase');
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await page.getByRole('button', { name: '대화 목록 열기' }).click();
+  await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  await page.getByRole('button', { name: '이 기기 로그아웃', exact: true }).click();
   await expect(page.getByRole('button', { name: '로그인', exact: true })).toBeVisible();
   if (errors.length) throw Error(errors.join('\n'));
   console.log(

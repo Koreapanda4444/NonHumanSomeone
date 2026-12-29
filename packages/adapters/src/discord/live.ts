@@ -7,7 +7,14 @@ import { DiscordSettings } from './settings.js';
 import { replyOrFallback } from './delivery.js';
 import type { MediaService } from '../../../storage/src/media.js';
 import { slashCommand } from './commands.js';
-import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
+import {
+  Client,
+  Events,
+  GatewayIntentBits,
+  Partials,
+  type Message,
+  type Interaction,
+} from 'discord.js';
 import { DiscordAdapter, type DiscordPolicy } from './adapter.js';
 import type { Engine } from '../../../core/src/engine.js';
 export async function connectDiscord(
@@ -28,6 +35,17 @@ export async function connectDiscord(
     ],
     partials: [Partials.Channel],
   });
+  let stopping = false;
+  const jobs = new Set<Promise<unknown>>();
+  const trackHandler =
+    <T>(handler: (input: T) => Promise<unknown>) =>
+    (input: T) => {
+      if (stopping || engine.isStopping) return;
+      const task = handler(input);
+      jobs.add(task);
+      void task.finally(() => jobs.delete(task)).catch(() => {});
+      return task;
+    };
   const announce = new Map<string, (text: string) => Promise<string>>();
   const voice = speech
     ? new VoiceRooms(
@@ -79,120 +97,126 @@ export async function connectDiscord(
         [...channel.members.values()].filter((m) => !m.user.bot).map((m) => m.id),
       );
   });
-  client.on(Events.MessageCreate, async (m) => {
-    if (!client.user || m.author.bot) return;
-    try {
-      const reference =
-        m.reference?.messageId && m.reference.channelId === m.channelId
-          ? await m.fetchReference().catch(() => undefined)
-          : undefined;
-      await adapter.handle({
-        id: m.id,
-        accountId: client.user.id,
-        senderId: m.author.id,
-        bot: m.author.bot,
-        guildId: m.guildId ?? undefined,
-        channelId: m.channelId,
-        parentChannelId: m.channel.isThread() ? (m.channel.parentId ?? undefined) : undefined,
-        threadId: m.channel.isThread() ? m.channelId : undefined,
-        text: m.content,
-        mentioned: m.mentions.users.has(client.user.id),
-        replyTo: m.reference?.messageId,
-        replyToBot: reference?.author.id === client.user.id,
-        roles: m.member?.roles.cache.map((r) => r.id),
-        voiceChannelId: m.member?.voice.channelId ?? undefined,
-        voiceParticipants: m.member?.voice.channel?.members
-          .filter((x) => !x.user.bot)
-          .map((x) => x.id),
-        send: async (text, reply = true) => {
-          const payload = {
-            content: text,
-            allowedMentions: { parse: [] as string[], repliedUser: false },
-          };
-          const channelSend = async () => {
-            if (!m.channel.isSendable()) throw Error('Channel unavailable');
-            return (
-              await m.channel.send({
+  client.on(
+    Events.MessageCreate,
+    trackHandler(async (m: Message) => {
+      if (!client.user || m.author.bot) return;
+      try {
+        const reference =
+          m.reference?.messageId && m.reference.channelId === m.channelId
+            ? await m.fetchReference().catch(() => undefined)
+            : undefined;
+        await adapter.handle({
+          id: m.id,
+          accountId: client.user.id,
+          senderId: m.author.id,
+          bot: m.author.bot,
+          guildId: m.guildId ?? undefined,
+          channelId: m.channelId,
+          parentChannelId: m.channel.isThread() ? (m.channel.parentId ?? undefined) : undefined,
+          threadId: m.channel.isThread() ? m.channelId : undefined,
+          text: m.content,
+          mentioned: m.mentions.users.has(client.user.id),
+          replyTo: m.reference?.messageId,
+          replyToBot: reference?.author.id === client.user.id,
+          roles: m.member?.roles.cache.map((r) => r.id),
+          voiceChannelId: m.member?.voice.channelId ?? undefined,
+          voiceParticipants: m.member?.voice.channel?.members
+            .filter((x) => !x.user.bot)
+            .map((x) => x.id),
+          send: async (text, reply = true) => {
+            const payload = {
+              content: text,
+              allowedMentions: { parse: [] as string[], repliedUser: false },
+            };
+            const channelSend = async () => {
+              if (!m.channel.isSendable()) throw Error('Channel unavailable');
+              return (
+                await m.channel.send({
+                  content: text,
+                  allowedMentions: { parse: [], repliedUser: false },
+                })
+              ).id;
+            };
+            return reply
+              ? replyOrFallback(
+                  async () =>
+                    (
+                      await m.reply({
+                        content: text,
+                        allowedMentions: { parse: [], repliedUser: false },
+                      })
+                    ).id,
+                  channelSend,
+                )
+              : channelSend();
+          },
+          sendFiles: async (text, files) =>
+            (
+              await m.reply({
                 content: text,
+                files: files.map((f) => ({ attachment: Buffer.from(f.bytes), name: f.name })),
                 allowedMentions: { parse: [], repliedUser: false },
               })
-            ).id;
-          };
-          return reply
-            ? replyOrFallback(
-                async () =>
-                  (
-                    await m.reply({
-                      content: text,
-                      allowedMentions: { parse: [], repliedUser: false },
-                    })
-                  ).id,
-                channelSend,
-              )
-            : channelSend();
-        },
-        sendFiles: async (text, files) =>
-          (
-            await m.reply({
-              content: text,
-              files: files.map((f) => ({ attachment: Buffer.from(f.bytes), name: f.name })),
-              allowedMentions: { parse: [], repliedUser: false },
-            })
-          ).id,
-        react: async (emoji) => {
-          await m.react(emoji);
-        },
-      });
-    } catch {
-      if (!engine.isStopping)
-        engine.store.put('audit', {
-          id: 'discord-error:' + Date.now(),
-          platform: 'discord',
-          category: 'adapter_failure',
-          at: Date.now(),
+            ).id,
+          react: async (emoji) => {
+            await m.react(emoji);
+          },
         });
-    }
-  });
-  client.on(Events.InteractionCreate, async (interaction) => {
-    if (!interaction.isChatInputCommand() || !client.user) return;
-    try {
-      const input = {
-        id: interaction.id,
-        accountId: client.user.id,
-        senderId: interaction.user.id,
-        bot: false,
-        guildId: interaction.guildId ?? undefined,
-        channelId: interaction.channelId,
-        voiceChannelId:
-          interaction.guild?.members.cache.get(interaction.user.id)?.voice.channelId ?? undefined,
-        voiceParticipants: interaction.guild?.members.cache
-          .get(interaction.user.id)
-          ?.voice.channel?.members.filter((x) => !x.user.bot)
-          .map((x) => x.id),
-        text: '!' + interaction.commandName,
-        mentioned: true,
-        roles:
-          interaction.member && 'roles' in interaction.member
-            ? Array.isArray(interaction.member.roles)
-              ? interaction.member.roles
-              : interaction.member.roles.cache.map((r) => r.id)
-            : [],
-        send: async (text: string) => {
-          if (!interaction.deferred) await interaction.deferReply({ flags: 64 });
-          return (await interaction.editReply(text)).id;
-        },
-      };
-      await adapter.command(
-        input,
-        slashCommand(interaction.commandName, interaction.options.getString('arguments') ?? ''),
-      );
-    } catch {
-      if (!interaction.replied && !interaction.deferred)
-        await interaction
-          .reply({ content: '명령 처리 실패. 웹 상태를 확인해줘.', flags: 64 })
-          .catch(() => {});
-    }
-  });
+      } catch {
+        if (!engine.isStopping)
+          engine.store.put('audit', {
+            id: 'discord-error:' + Date.now(),
+            platform: 'discord',
+            category: 'adapter_failure',
+            at: Date.now(),
+          });
+      }
+    }),
+  );
+  client.on(
+    Events.InteractionCreate,
+    trackHandler(async (interaction: Interaction) => {
+      if (!interaction.isChatInputCommand() || !client.user) return;
+      try {
+        const input = {
+          id: interaction.id,
+          accountId: client.user.id,
+          senderId: interaction.user.id,
+          bot: false,
+          guildId: interaction.guildId ?? undefined,
+          channelId: interaction.channelId,
+          voiceChannelId:
+            interaction.guild?.members.cache.get(interaction.user.id)?.voice.channelId ?? undefined,
+          voiceParticipants: interaction.guild?.members.cache
+            .get(interaction.user.id)
+            ?.voice.channel?.members.filter((x) => !x.user.bot)
+            .map((x) => x.id),
+          text: '!' + interaction.commandName,
+          mentioned: true,
+          roles:
+            interaction.member && 'roles' in interaction.member
+              ? Array.isArray(interaction.member.roles)
+                ? interaction.member.roles
+                : interaction.member.roles.cache.map((r) => r.id)
+              : [],
+          send: async (text: string) => {
+            if (!interaction.deferred) await interaction.deferReply({ flags: 64 });
+            return (await interaction.editReply(text)).id;
+          },
+        };
+        await adapter.command(
+          input,
+          slashCommand(interaction.commandName, interaction.options.getString('arguments') ?? ''),
+        );
+      } catch {
+        if (!interaction.replied && !interaction.deferred)
+          await interaction
+            .reply({ content: '명령 처리 실패. 웹 상태를 확인해줘.', flags: 64 })
+            .catch(() => {});
+      }
+    }),
+  );
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -232,9 +256,11 @@ export async function connectDiscord(
       return id;
     },
     stop: async () => {
+      stopping = true;
       adapter.stop();
-      await voice?.stopAll();
       client.destroy();
+      await voice?.stopAll();
+      await Promise.allSettled([...jobs]);
     },
   };
 }

@@ -125,7 +125,10 @@ export class Schedules {
       });
       if (!claimed) continue;
       try {
-        if (!this.allowed(s, now)) continue;
+        if (!this.allowed(s, now)) {
+          this.store.put('schedules', { ...s, status: 'cancelled', consent: false });
+          continue;
+        }
         await send(s, () => this.allowed(s, now));
         const current = this.store.get<Schedule>('schedules', s.id)!;
         if (current.status !== 'cancelled')

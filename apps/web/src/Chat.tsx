@@ -30,6 +30,8 @@ const statusText: Record<string, string> = {
   unknown: '전송 여부 미확정',
 };
 const reasons: Record<string, string> = {
+  interrupted_generation: '서비스 재시작으로 중단했어요. 자동으로 다시 보내지 않았어요.',
+  scope_changed: '대화 범위나 권한이 변경되어 답변을 취소했어요.',
   billing: '공급자 잔액 또는 결제 설정을 확인해 주세요.',
   authentication: '공급자 인증 설정을 확인해 주세요.',
   daily_limit: '오늘 호출 한도에 도달했어요.',

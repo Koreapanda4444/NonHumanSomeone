@@ -14,6 +14,9 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
       service: 'NHS Engine',
       provider: engine.provider.name,
       model: engine.provider.modelId ?? 'mock',
+      interruptedRequests: store
+        .list<{ id: string; reasonCode?: string }>('inbox')
+        .filter((x) => x.reasonCode === 'interrupted_generation').length,
       platforms:
         deps.platforms?.snapshot() ??
         Object.fromEntries(

@@ -51,6 +51,8 @@ export function CharactersPage({
 }) {
   const [list, setList] = useState<Record[]>([]),
     [draft, setDraft] = useState<Character>(),
+    [interestsText, setInterestsText] = useState(''),
+    [conflictsText, setConflictsText] = useState(''),
     [editing, setEditing] = useState(false),
     [revisions, setRevisions] = useState<Record[]>([]),
     [compare, setCompare] = useState<Record>(),
@@ -71,6 +73,8 @@ export function CharactersPage({
   useEffect(load, []);
   function open(c: Record) {
     setDraft(definition(c));
+    setInterestsText(c.interests.join(', '));
+    setConflictsText(c.conflicts.join(', '));
     setEditing(true);
     setPreview('');
     setCompare(undefined);
@@ -138,6 +142,8 @@ export function CharactersPage({
             className="primary"
             onClick={() => {
               setDraft(blank());
+              setInterestsText('');
+              setConflictsText('');
               setEditing(false);
               setRevisions([]);
               setCompare(undefined);
@@ -231,31 +237,33 @@ export function CharactersPage({
               <label>
                 관심사 · 쉼표로 구분
                 <input
-                  value={draft.interests.join(', ')}
-                  onChange={(e) =>
+                  value={interestsText}
+                  onChange={(e) => {
+                    setInterestsText(e.target.value);
                     update(
                       'interests',
                       e.target.value
                         .split(',')
                         .map((x) => x.trim())
                         .filter(Boolean),
-                    )
-                  }
+                    );
+                  }}
                 />
               </label>
               <label>
                 설정 충돌 방지 · 쉼표로 구분
                 <input
-                  value={draft.conflicts.join(', ')}
-                  onChange={(e) =>
+                  value={conflictsText}
+                  onChange={(e) => {
+                    setConflictsText(e.target.value);
                     update(
                       'conflicts',
                       e.target.value
                         .split(',')
                         .map((x) => x.trim())
                         .filter(Boolean),
-                    )
-                  }
+                    );
+                  }}
                 />
               </label>
             </div>

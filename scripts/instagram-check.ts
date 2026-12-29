@@ -1,3 +1,4 @@
+import { acquireDataLock } from '../apps/server/src/data-lock.js';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -94,6 +95,7 @@ if (!live) {
     const recipient = process.env.INSTAGRAM_TEST_RECIPIENT;
     if (!recipient || !inboundId)
       throw Error('Designated test recipient and --inbound=MESSAGE_ID required');
+    const release = await acquireDataLock(process.env.DATA_DIR ?? '.data');
     const store = new SqliteRepository(join(process.env.DATA_DIR ?? '.data', 'nhs.sqlite'));
     try {
       const receipt = store
@@ -108,7 +110,7 @@ if (!live) {
       if (!receipt || Date.now() - receipt.event.occurredAt >= 86400000)
         throw Error('Fresh matching inbound webhook required');
       const client = new InstagramClient(account, token, version),
-        outbox = new Outbox(store),
+        outbox = new Outbox(store, false),
         id = 'instagram-live-check:' + account + ':' + inboundId;
       outbox.enqueue(
         {
@@ -131,6 +133,7 @@ if (!live) {
       };
     } finally {
       store.close();
+      await release();
     }
   }
 }

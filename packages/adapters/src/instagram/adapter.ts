@@ -97,6 +97,7 @@ export class InstagramAdapter {
     return remoteId;
   }
   async handle(event: IncomingEvent) {
+    if (this.engine.isStopping) return;
     if (event.text.trim().startsWith('!')) {
       await this.send(event, '설정과 기억 관리는 연결한 웹 화면에서 해줘.');
       return;
@@ -108,11 +109,11 @@ export class InstagramAdapter {
     return turn;
   }
   async drain() {
-    if (this.busy || !this.webhook.enabled()) return;
+    if (this.busy || !this.webhook.enabled() || this.engine.isStopping) return;
     this.busy = true;
     try {
       for (const receipt of this.webhook.pending()) {
-        if (!this.webhook.enabled()) break;
+        if (!this.webhook.enabled() || this.engine.isStopping) break;
         this.engine.store.put('inbox', { ...receipt, status: 'processing' });
         if (this.engine.clock.now() - receipt.event.occurredAt >= 86400000) {
           this.engine.store.put('inbox', {
@@ -125,13 +126,16 @@ export class InstagramAdapter {
         try {
           if (receipt.commandResult) await this.send(receipt.event, receipt.commandResult);
           else await this.handle(receipt.event);
-          this.engine.store.put('inbox', { ...receipt, status: 'done' });
+          const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
+          if (current) this.engine.store.put('inbox', { ...current, status: 'done' });
         } catch {
-          this.engine.store.put('inbox', {
-            ...receipt,
-            status: 'failed',
-            reasonCode: 'processing_failed',
-          });
+          const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
+          if (current)
+            this.engine.store.put('inbox', {
+              ...current,
+              status: 'failed',
+              reasonCode: 'processing_failed',
+            });
         }
       }
     } finally {

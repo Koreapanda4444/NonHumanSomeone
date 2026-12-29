@@ -5,6 +5,7 @@ export interface InboxRecord {
   event: IncomingEvent;
   sequence: number;
   status: 'received' | 'processing' | 'done' | 'failed';
+  reasonCode?: string;
 }
 export class RoomQueue {
   private tails = new Map<string, Promise<unknown>>();
@@ -29,6 +30,7 @@ export class Inbox {
   async receive<T>(
     event: IncomingEvent,
     work: (record: InboxRecord) => Promise<T>,
+    accepted?: (record: InboxRecord) => void,
   ): Promise<T | undefined> {
     const record = this.store.transaction(() => {
       const id = eventKey(event);
@@ -38,17 +40,22 @@ export class Inbox {
       this.store.put('settings', { id: key, value: value + 1 });
       const r: InboxRecord = { id, event, sequence: value + 1, status: 'received' };
       this.store.put('inbox', r);
+      accepted?.(r);
       return r;
     });
     if (!record) return;
     return this.queue.run(roomKey(event), async () => {
-      this.store.put('inbox', { ...record, status: 'processing' });
+      const current = this.store.get<InboxRecord>('inbox', record.id);
+      if (!current) return;
+      this.store.put('inbox', { ...current, status: 'processing' });
       try {
-        const result = await work(record);
-        this.store.put('inbox', { ...record, status: 'done' });
+        const result = await work(current);
+        const latest = this.store.get<InboxRecord>('inbox', record.id);
+        if (latest) this.store.put('inbox', { ...latest, status: 'done' });
         return result;
       } catch (e) {
-        this.store.put('inbox', { ...record, status: 'failed' });
+        const latest = this.store.get<InboxRecord>('inbox', record.id);
+        if (latest) this.store.put('inbox', { ...latest, status: 'failed' });
         throw e;
       }
     });

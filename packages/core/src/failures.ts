@@ -1,6 +1,8 @@
 import type { Engine, Turn } from './engine.js';
 import { eventKey, type IncomingEvent } from './types.js';
 export function failureText(code?: string) {
+  if (code === 'interrupted_generation')
+    return '서비스가 재시작되어 이 요청을 중단했어. 자동으로 다시 보내지 않았어.';
   if (code === 'billing')
     return 'AI 공급자의 결제 또는 잔액 문제로 답변할 수 없어. 관리자에게 확인을 부탁해줘.';
   if (code === 'authentication') return 'AI 공급자의 인증 설정을 확인해야 해. 관리자에게 알려줘.';
