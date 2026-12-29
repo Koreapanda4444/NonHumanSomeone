@@ -11,10 +11,10 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && npm run build --workspace apps/web",
     "start": "node dist/apps/server/src/main.js",
     "console": "node --import tsx apps/console/src/main.ts",
-    "lint": "tsc -p tsconfig.json --noEmit && node scripts/check.mjs",
+    "lint": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit && node scripts/check.mjs",
     "test": "node scripts/test.mjs",
     "discord:register": "node --import tsx scripts/register-discord.ts"
   },
