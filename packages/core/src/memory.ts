@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {Repository} from './ports.js';import type {Turn} from './engine.js';import {canRead,scopeFor,type ReadContext,type ScopedRecord} from './scopes.js';import {classify,permitted} from './policy.js';
+import {searchMemories} from './search.js';import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {Repository} from './ports.js';import type {Turn} from './engine.js';import {canRead,scopeFor,type ReadContext,type ScopedRecord} from './scopes.js';import {classify,permitted} from './policy.js';
 export interface Memory extends ScopedRecord {text:string;sourceIds:string[];createdAt:number;pinned:boolean;kind:'fact'|'inference'|'episode';keywords:string[];replacedBy?:string;}
 export class MemoryService {
  constructor(readonly store:Repository){}
@@ -12,5 +12,6 @@ export class MemoryService {
  }
  approve(actorId:string,id:string){const m=this.owned(actorId,id);if(m.status!=='candidate')throw Error('Memory is not a candidate');const updated={...m,status:'approved'};this.store.put('memories',updated);return updated;}
  owned(actorId:string,id:string){const m=this.store.get<Memory>('memories',id);if(!m||m.ownerId!==actorId)throw Error('Forbidden memory');return m;}
+ search(context:ReadContext,query:string,budget=5000){return searchMemories(this.readable(context),query,budget);}
  readable(context:ReadContext){return this.store.list<Memory>('memories').filter(m=>canRead(this.store,m,context));}
 }
