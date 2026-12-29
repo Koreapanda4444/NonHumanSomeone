@@ -1,9 +1,9 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
  readonly inbox:Inbox; readonly outbox:Outbox;
- constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock){this.inbox=new Inbox(store);this.outbox=new Outbox(store);}
+ constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock){if(!store.get('characters','heesu'))new CharacterCatalog(store).create(heesu);this.inbox=new Inbox(store);this.outbox=new Outbox(store);}
  roomFor(e:IncomingEvent):Room{
   const id=e.platform==='web'?e.roomId:roomKey(e);let room=this.store.get<Room>('rooms',id);
   if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:e.senderId,platform:e.platform,accountId:e.accountId,characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:e.senderId,role:'owner'});}
