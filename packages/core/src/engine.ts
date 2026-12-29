@@ -14,7 +14,7 @@ export class Engine {
   if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:actorFor(this.store,e),platform:e.platform,accountId:e.accountId,characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:actorFor(this.store,e),role:'owner'});}
   return room;
  }
- async receive(e:IncomingEvent,send:(text:string)=>Promise<void>=async()=>{}):Promise<Turn|undefined>{
+ async receive(e:IncomingEvent,send:(text:string)=>Promise<void|string>=async()=>{}):Promise<Turn|undefined>{
   const existing=this.store.get<Room>('rooms',e.roomId);
   if(existing?.kind==='temporary'&&!this.options.ephemeral){
    if(!isMember(this.store,existing.id,actorFor(this.store,e)))throw Error('Forbidden room');
