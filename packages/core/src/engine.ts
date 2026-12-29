@@ -1,19 +1,27 @@
 import {eventKey,roomKey,systemClock,type Clock,type IncomingEvent,type Message,type TextProvider} from './types.js';
-import type {Repository,Room} from './ports.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
+import type {Repository,Room} from './ports.js';import {MemoryRepository} from './transient.js';import {recent} from './history.js';import {actorFor,isMember} from './scopes.js';import {ceiling,classify,permitted} from './policy.js';import {instructions,type Style} from './style.js';import {CharacterCatalog} from './characters.js';import {heesu} from '../../../characters/heesu.js';import {Outbox} from './outbox.js';import {Inbox} from './inbox.js';
 export interface Turn extends Message {sequence:number;status:'queued'|'generating'|'checking'|'sent'|'failed'|'cancelled'|'unknown';sourceEventId:string;reasonCode?:string;}
 export class Engine {
+ private temporary=new Map<string,Engine>();
  readonly inbox:Inbox; readonly outbox:Outbox;
- constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock){if(!store.get('characters','heesu'))new CharacterCatalog(store).create(heesu);this.inbox=new Inbox(store);this.outbox=new Outbox(store);}
+ constructor(readonly store:Repository,readonly provider:TextProvider,readonly clock:Clock=systemClock,readonly options:{ephemeral?:boolean;historyLimit?:number;ttlDays?:number}={}){if(!store.get('characters','heesu'))new CharacterCatalog(store).create(heesu);this.inbox=new Inbox(store);this.outbox=new Outbox(store);}
+ clearTemporary(actorId?:string){for(const [id,e] of this.temporary){const room=e.store.get<Room>('rooms',id);if(!actorId||room?.ownerId===actorId)this.temporary.delete(id);}}
+ turns(roomId:string){return (this.temporary.get(roomId)?.store??this.store).list<Turn>('turns').filter(t=>t.roomId===roomId);}
  roomFor(e:IncomingEvent):Room{
   const id=e.platform==='web'?e.roomId:roomKey(e);let room=this.store.get<Room>('rooms',id);
   if(!room){room={id,name:'새 대화',kind:e.direct?'personal':'group',ownerId:actorFor(this.store,e),platform:e.platform,accountId:e.accountId,characterId:'heesu',revision:1,segment:'initial',rating:0,policyVersion:1};this.store.put('rooms',room);this.store.put('members',{id:JSON.stringify([id,e.senderId]),roomId:id,userId:actorFor(this.store,e),role:'owner'});}
   return room;
  }
  async receive(e:IncomingEvent,send:(text:string)=>Promise<void>=async()=>{}):Promise<Turn|undefined>{
+  const existing=this.store.get<Room>('rooms',e.roomId);
+  if(existing?.kind==='temporary'&&!this.options.ephemeral){
+   if(!isMember(this.store,existing.id,actorFor(this.store,e)))throw Error('Forbidden room');
+   let engine=this.temporary.get(existing.id);if(!engine){const transient=new MemoryRepository();transient.put('rooms',existing);for(const c of this.store.list('characters'))transient.put('characters',c);for(const c of this.store.list('character_revisions'))transient.put('character_revisions',c);for(const m of this.store.list<{id:string;roomId:string}>('members').filter(m=>m.roomId===existing.id))transient.put('members',m);engine=new Engine(transient,this.provider,this.clock,{...this.options,ephemeral:true});this.temporary.set(existing.id,engine);}return engine.receive(e,send);
+  }
   return this.inbox.receive(e,async record=>{
-   const room=this.roomFor(e);if(!isMember(this.store,room.id,actorFor(this.store,e))){if(e.platform==='web'||room.kind==='personal')throw Error('Forbidden room');this.store.put('members',{id:JSON.stringify([room.id,actorFor(this.store,e)]),roomId:room.id,userId:actorFor(this.store,e),role:'member'});}const character=new CharacterCatalog(this.store).revision(room.characterId,room.revision);const cap=ceiling(room.rating,character.rating,this.store.get<{id:string;value:number}>('settings','server-rating')?.value??0,this.store.get<{id:string;value:number}>('settings','user-rating:'+e.senderId)?.value??0);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+30*86400000,sourceEventId:record.id};
+   const room=this.roomFor(e);if(!isMember(this.store,room.id,actorFor(this.store,e))){if(e.platform==='web'||room.kind==='personal')throw Error('Forbidden room');this.store.put('members',{id:JSON.stringify([room.id,actorFor(this.store,e)]),roomId:room.id,userId:actorFor(this.store,e),role:'member'});}const character=new CharacterCatalog(this.store).revision(room.characterId,room.revision);const cap=ceiling(room.rating,character.rating,this.store.get<{id:string;value:number}>('settings','server-rating')?.value??0,this.store.get<{id:string;value:number}>('settings','user-rating:'+e.senderId)?.value??0);const at=this.clock.now();const base={roomId:room.id,at,segment:room.segment,rating:0 as const,expiresAt:at+(this.options.ttlDays??30)*86400000,sourceEventId:record.id};
    const user:Turn={...base,id:record.id+':user',senderId:e.senderId,role:'user',text:e.text,sequence:record.sequence*2,status:permitted(e.text,cap)?'sent':'failed',...(e.replyTo?{replyTo:e.replyTo}:{})};this.store.put('turns',user);
-   const history=this.store.list<Turn>('turns').filter(t=>t.roomId===room.id&&t.segment===room.segment&&t.rating<=cap&&t.status==='sent'&&t.id!==user.id).slice(-20);
+   const history=recent(this.store.list<Turn>('turns'),room,at,cap,this.options.historyLimit??20).filter(t=>t.id!==user.id);
    let turn:Turn={...base,id:record.id+':assistant',senderId:room.characterId,role:'assistant',text:'',sequence:record.sequence*2+1,status:'generating'};this.store.put('turns',turn);
    try{
     if(!permitted(e.text,cap))throw Error('rating_input');
