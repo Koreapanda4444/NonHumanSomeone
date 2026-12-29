@@ -2,9 +2,10 @@ import {resolve} from 'node:path';import {registerMedia} from './media.js';impor
 declare global {namespace Express {interface Request {user?:User;sessionId?:string;}}}
 export class ApiError extends Error {constructor(readonly status:number,message:string){super(message);}}
 export const owner=(req:Request,_res:Response,next:NextFunction)=>req.user?.role==='owner'?next():next(new ApiError(403,'Owner required'));
-export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;instagram?:import('../../../packages/adapters/src/instagram/webhook.js').InstagramWebhook;media?:import('../../../packages/storage/src/media.js').MediaService;}
+export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;instagram?:import('../../../packages/adapters/src/instagram/webhook.js').InstagramWebhook;media?:import('../../../packages/storage/src/media.js').MediaService;mediaLinks?:import('../../../packages/storage/src/media-links.js').MediaLinks;images?:import('../../../packages/core/src/images.js').ImageController;}
 export function createApp(deps:AppDependencies){const {store,engine}=deps;const now=deps.now??(()=>Date.now());const auth=new Auth(store,deps.setupToken,now);const app=express();app.disable('x-powered-by');
  app.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});next();});
+ app.get('/media/:id/:token',async(req,res)=>{try{if(!deps.mediaLinks)throw Error('Unavailable');const {media,bytes}=await deps.mediaLinks.read(String(req.params.id),String(req.params.token));res.set({'Content-Type':media.mime,'Content-Disposition':'inline','Cache-Control':'no-store'}).send(bytes);}catch{res.sendStatus(404);}});
  registerInstagram(app,deps);
  app.use(express.json({limit:'1mb'}));
  app.get('/health',(_req,res)=>res.json({ok:true,service:'NHS Engine'}));app.get('/ready',(_req,res)=>res.json({ok:true}));

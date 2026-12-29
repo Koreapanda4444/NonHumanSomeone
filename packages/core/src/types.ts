@@ -4,7 +4,7 @@ export type Platform=z.infer<typeof platformSchema>;
 export const incomingSchema=z.object({
  eventId:z.string().min(1).max(200),platform:platformSchema,accountId:z.string().min(1),roomId:z.string().min(1),
  threadId:z.string().optional(),guildId:z.string().optional(),senderId:z.string().min(1),replyTo:z.string().optional(),occurredAt:z.number().finite(),
- regeneratedFrom:z.string().optional(),kind:z.enum(['message','command','reaction','audio']).default('message'),text:z.string().max(20000).default(''),
+ imageConfirmed:z.boolean().default(false),regeneratedFrom:z.string().optional(),kind:z.enum(['message','command','reaction','audio']).default('message'),text:z.string().max(20000).default(''),
  attachments:z.array(z.object({id:z.string(),mime:z.string()})).default([]),
  replyToBot:z.boolean().default(false),otherTarget:z.boolean().default(false),direct:z.boolean().default(true),mentioned:z.boolean().default(false),bot:z.boolean().default(false),
 }).strict();
@@ -19,6 +19,6 @@ export interface Clock {now():number;}
 export const systemClock:Clock={now:()=>Date.now()};
 export const eventKey=(e:IncomingEvent)=>JSON.stringify([e.platform,e.accountId,e.eventId]);
 export const roomKey=(e:IncomingEvent)=>JSON.stringify([e.platform,e.accountId,e.roomId,e.threadId??'']);
-export interface ModelInput {system:string;messages:{role:'user'|'assistant';content:string;senderId?:string}[];maxTokens:number;signal?:AbortSignal;}
+export interface ModelInput {system:string;messages:{role:'user'|'assistant';content:string;senderId?:string}[];maxTokens:number;signal?:AbortSignal;media?:{mime:string;data:string}[];}
 export interface ModelOutput {text:string;tokens:number;incomplete?:boolean;}
 export interface TextProvider {name:string;generate(input:ModelInput):Promise<ModelOutput>;}
