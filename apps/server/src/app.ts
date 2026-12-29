@@ -1,8 +1,8 @@
-import {resolve} from 'node:path';import {registerInstagram} from './instagram.js';import {registerDevices} from './devices.js';import {registerAdmin} from './admin.js';import {registerLinks} from './links.js';import {registerFeatures} from './features.js';import {registerRooms} from './rooms.js';import express,{type Request,type Response,type NextFunction} from 'express';import {z} from 'zod';import type {Repository} from '../../../packages/core/src/ports.js';import type {Engine} from '../../../packages/core/src/engine.js';import {Auth,type User} from './auth.js';
+import {resolve} from 'node:path';import {registerMedia} from './media.js';import {registerInstagram} from './instagram.js';import {registerDevices} from './devices.js';import {registerAdmin} from './admin.js';import {registerLinks} from './links.js';import {registerFeatures} from './features.js';import {registerRooms} from './rooms.js';import express,{type Request,type Response,type NextFunction} from 'express';import {z} from 'zod';import type {Repository} from '../../../packages/core/src/ports.js';import type {Engine} from '../../../packages/core/src/engine.js';import {Auth,type User} from './auth.js';
 declare global {namespace Express {interface Request {user?:User;sessionId?:string;}}}
 export class ApiError extends Error {constructor(readonly status:number,message:string){super(message);}}
 export const owner=(req:Request,_res:Response,next:NextFunction)=>req.user?.role==='owner'?next():next(new ApiError(403,'Owner required'));
-export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;instagram?:import('../../../packages/adapters/src/instagram/webhook.js').InstagramWebhook;}
+export interface AppDependencies {store:Repository;engine:Engine;setupToken:string;origin?:string;now?:()=>number;platforms?:import('./platforms.js').PlatformManager;instagram?:import('../../../packages/adapters/src/instagram/webhook.js').InstagramWebhook;media?:import('../../../packages/storage/src/media.js').MediaService;}
 export function createApp(deps:AppDependencies){const {store,engine}=deps;const now=deps.now??(()=>Date.now());const auth=new Auth(store,deps.setupToken,now);const app=express();app.disable('x-powered-by');
  app.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});next();});
  registerInstagram(app,deps);
@@ -18,9 +18,9 @@ export function createApp(deps:AppDependencies){const {store,engine}=deps;const 
  app.post('/api/v1/session/setup',(req,res)=>{const input=credentials.extend({setupToken:z.string().min(1)}).strict().parse(req.body);auth.setup(input.setupToken,input.name,input.password);const result=auth.login(input.name,input.password);cookie(res,result.token);res.status(201).json(result.user);});
  app.post('/api/v1/invites/accept',(req,res)=>{const input=credentials.extend({token:z.string().min(1)}).strict().parse(req.body);auth.accept(input.token,input.name,input.password);res.status(201).json({ok:true});});
  app.use('/api/v1',(req,_res,next)=>req.user?next():next(new ApiError(401,'Login required')));
- app.delete('/api/v1/session',(req,res)=>{auth.logout(raw(req)??'');engine.clearTemporary(req.user!.id);res.clearCookie('nhs',{path:'/'}).json({ok:true});});
+ app.delete('/api/v1/session',(req,res)=>{auth.logout(raw(req)??'');engine.clearTemporary(req.user!.id);deps.media?.clearTemporary(req.user!.id);res.clearCookie('nhs',{path:'/'}).json({ok:true});});
  app.post('/api/v1/invites',owner,(req,res)=>res.status(201).json({token:auth.invite(req.user!.id),expiresIn:86400}));
- registerRooms(app,deps);const {schedules}=registerFeatures(app,deps);registerDevices(app,deps);registerLinks(app,deps);registerAdmin(app,deps);
+ registerMedia(app,deps);registerRooms(app,deps);const {schedules}=registerFeatures(app,deps);registerDevices(app,deps);registerLinks(app,deps);registerAdmin(app,deps);
  app.use((error:unknown,_req:Request,res:Response,_next:NextFunction)=>{const status=error instanceof ApiError?error.status:error instanceof z.ZodError?400:400;res.status(status).json({error:error instanceof ApiError?error.message:status===400?'Invalid request':'Internal error'});});
  app.use(express.static(resolve('apps/web/dist'),{index:'index.html'}));
  return {app,auth,schedules};
