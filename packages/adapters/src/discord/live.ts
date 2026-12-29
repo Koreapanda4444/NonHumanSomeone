@@ -144,12 +144,13 @@ export async function connectDiscord(
         },
       });
     } catch {
-      engine.store.put('audit', {
-        id: 'discord-error:' + Date.now(),
-        platform: 'discord',
-        category: 'adapter_failure',
-        at: Date.now(),
-      });
+      if (!engine.isStopping)
+        engine.store.put('audit', {
+          id: 'discord-error:' + Date.now(),
+          platform: 'discord',
+          category: 'adapter_failure',
+          at: Date.now(),
+        });
     }
   });
   client.on(Events.InteractionCreate, async (interaction) => {
@@ -192,7 +193,21 @@ export async function connectDiscord(
           .catch(() => {});
     }
   });
-  await client.login(token);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      client.login(token),
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => reject(Error('Discord login timeout')), 15000);
+      }),
+    ]);
+  } catch (error) {
+    adapter.stop();
+    client.destroy();
+    throw error;
+  } finally {
+    clearTimeout(deadline);
+  }
   return {
     client,
     adapter,

@@ -32,7 +32,10 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     const room = roomAccess(deps, req, undefined, true);
     deps.media?.enqueueRoomCleanup(room.id);
     deleteRoom(store, room, now());
-    void deps.media?.cleanupOrphans();
+    if (deps.media) {
+      const cleanup = deps.media.cleanupOrphans();
+      void (deps.track ? deps.track(cleanup) : cleanup).catch(() => {});
+    }
     engine.clearTemporary(req.user!.id);
     res.json({ ok: true });
   });

@@ -1,3 +1,4 @@
+import { tracked } from './app.js';
 import type { Express, Request } from 'express';
 import { z } from 'zod';
 import { ApiError, owner, type AppDependencies } from './app.js';
@@ -86,27 +87,31 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       ),
     }),
   );
-  app.post('/api/v1/characters/:id/preview', async (req, res) => {
-    const { text, character } = z
-      .object({ text: z.string().min(1).max(2000), character: characterSchema.optional() })
-      .strict()
-      .parse(req.body);
-    const c = character ?? chars.get(param(req, 'id'));
-    const cap = ceiling(
-      c.rating,
-      store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
-      store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)?.value ??
-        0,
-    );
-    if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
-    const output = await engine.provider.generate({
-      system: instructions(c, {}, cap),
-      messages: [{ role: 'user', content: text }],
-      maxTokens: 700,
-    });
-    if (!permitted(output.text, cap)) throw new ApiError(400, 'Preview outside content ceiling');
-    res.json({ text: output.text, saved: false });
-  });
+  app.post(
+    '/api/v1/characters/:id/preview',
+    tracked(deps, async (req, res) => {
+      const { text, character } = z
+        .object({ text: z.string().min(1).max(2000), character: characterSchema.optional() })
+        .strict()
+        .parse(req.body);
+      const c = character ?? chars.get(param(req, 'id'));
+      const cap = ceiling(
+        c.rating,
+        store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+        store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)
+          ?.value ?? 0,
+      );
+      if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
+      const output = await engine.provider.generate({
+        system: instructions(c, {}, cap),
+        messages: [{ role: 'user', content: text }],
+        maxTokens: 700,
+        signal: deps.signal,
+      });
+      if (!permitted(output.text, cap)) throw new ApiError(400, 'Preview outside content ceiling');
+      res.json({ text: output.text, saved: false });
+    }),
+  );
   app.get('/api/v1/rooms/:id/settings', (req, res) => {
     const room = roomAccess(deps, req);
     res.json({

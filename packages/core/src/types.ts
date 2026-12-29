@@ -92,5 +92,6 @@ export interface ModelOutput {
 }
 export interface TextProvider {
   name: string;
+  modelId?: string;
   generate(input: ModelInput): Promise<ModelOutput>;
 }

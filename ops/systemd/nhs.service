@@ -1,0 +1,27 @@
+[Unit]
+Description=Non-Human Someone
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nhs
+Group=nhs
+WorkingDirectory=/opt/nhs
+EnvironmentFile=/etc/nhs/nhs.env
+Environment=DATA_DIR=/var/lib/nhs
+ExecStart=/usr/bin/node /opt/nhs/dist/apps/server/src/main.js
+Restart=on-failure
+RestartSec=35
+TimeoutStopSec=120
+StateDirectory=nhs
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nhs
+
+[Install]
+WantedBy=multi-user.target

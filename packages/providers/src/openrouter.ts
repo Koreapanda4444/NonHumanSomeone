@@ -21,6 +21,9 @@ export class OpenRouterProvider implements TextProvider {
   ) {
     if (!key || !model) throw Error('OpenRouter credentials and model required');
   }
+  get modelId() {
+    return this.model;
+  }
   async generate(input: ModelInput) {
     const r = schema.parse(
       await post(

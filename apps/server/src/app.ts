@@ -32,6 +32,8 @@ export class ApiError extends Error {
 export const owner = (req: Request, _res: Response, next: NextFunction) =>
   req.user?.role === 'owner' ? next() : next(new ApiError(403, 'Owner required'));
 export interface AppDependencies {
+  signal?: AbortSignal;
+  track?: <T>(job: Promise<T>) => Promise<T>;
   store: Repository;
   engine: Engine;
   setupToken: string;
@@ -45,12 +47,29 @@ export interface AppDependencies {
   speech?: import('../../../packages/core/src/speech.js').SpeechService;
   backups?: import('../../../packages/storage/src/backup.js').Backups;
 }
+export function tracked(
+  deps: AppDependencies,
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
+): express.RequestHandler {
+  return (req, res, next) => {
+    if (deps.signal?.aborted) return next(new ApiError(503, 'Service stopping'));
+    const task = handler(req, res, next);
+    return deps.track ? deps.track(task) : task;
+  };
+}
 export function createApp(deps: AppDependencies) {
   const { store, engine } = deps;
   const now = deps.now ?? (() => Date.now());
   const auth = new Auth(store, deps.setupToken, now);
   const app = express();
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    if (deps.signal?.aborted) {
+      res.status(503).json({ ok: false, stopping: true });
+      return;
+    }
+    next();
+  });
   app.use((_req, res, next) => {
     res.set({
       'Cache-Control': 'no-store',
@@ -59,24 +78,27 @@ export function createApp(deps: AppDependencies) {
     });
     next();
   });
-  app.get('/media/:id/:token', async (req, res) => {
-    try {
-      if (!deps.mediaLinks) throw Error('Unavailable');
-      const { media, bytes } = await deps.mediaLinks.read(
-        String(req.params.id),
-        String(req.params.token),
-      );
-      res
-        .set({
-          'Content-Type': media.mime,
-          'Content-Disposition': 'inline',
-          'Cache-Control': 'no-store',
-        })
-        .send(bytes);
-    } catch {
-      res.sendStatus(404);
-    }
-  });
+  app.get(
+    '/media/:id/:token',
+    tracked(deps, async (req, res) => {
+      try {
+        if (!deps.mediaLinks) throw Error('Unavailable');
+        const { media, bytes } = await deps.mediaLinks.read(
+          String(req.params.id),
+          String(req.params.token),
+        );
+        res
+          .set({
+            'Content-Type': media.mime,
+            'Content-Disposition': 'inline',
+            'Cache-Control': 'no-store',
+          })
+          .send(bytes);
+      } catch {
+        res.sendStatus(404);
+      }
+    }),
+  );
   registerInstagram(app, deps);
   app.use(express.json({ limit: '1mb' }));
   app.get('/health', (_req, res) => res.json({ ok: true, service: 'NHS Engine' }));

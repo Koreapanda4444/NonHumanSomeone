@@ -15,6 +15,7 @@ export class PlatformManager {
     ['instagram', 'unconfigured'],
   ]);
   private operations = new Map<Platform, Promise<void>>();
+  private stopping = false;
   constructor(readonly store: Repository) {}
   register(platform: Platform, start: () => Promise<PlatformHandle>) {
     this.drivers.set(platform, start);
@@ -22,8 +23,10 @@ export class PlatformManager {
   }
   enabled(platform: Platform) {
     return (
-      this.store.get<{ id: string; enabled: boolean }>('settings', 'platform:' + platform)
-        ?.enabled ?? platform === 'web'
+      !this.stopping &&
+      (this.store.get<{ id: string; enabled: boolean }>('settings', 'platform:' + platform)
+        ?.enabled ??
+        platform === 'web')
     );
   }
   snapshot() {
@@ -78,6 +81,7 @@ export class PlatformManager {
     await work;
   }
   async start() {
+    this.stopping = false;
     await Promise.all(
       (['web', 'discord', 'instagram'] as const).map((p) => this.setEnabled(p, this.enabled(p))),
     );
@@ -90,6 +94,7 @@ export class PlatformManager {
     return handle.send(room, text);
   }
   async stop() {
+    this.stopping = true;
     await Promise.allSettled(this.operations.values());
     for (const handle of this.handles.values()) await handle.stop();
     this.handles.clear();

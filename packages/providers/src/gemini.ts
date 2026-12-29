@@ -27,6 +27,9 @@ export class GeminiProvider implements TextProvider {
   ) {
     if (!key || !/^[-\w.]+$/.test(model)) throw Error('Gemini credentials and model required');
   }
+  get modelId() {
+    return this.model;
+  }
   async generate(input: ModelInput) {
     const response = schema.parse(
       await post(

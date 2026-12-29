@@ -15,6 +15,9 @@ export const incomplete = (text: string) =>
   /(?:[,;:]|(?:는데|해서|그러니까|싶고)|(?:\s|^)(?:나|너무|진짜))$/.test(text.trim());
 export class GovernedProvider implements TextProvider {
   readonly name: string;
+  get modelId() {
+    return this.provider.modelId;
+  }
   constructor(
     private provider: TextProvider,
     private store: Repository,

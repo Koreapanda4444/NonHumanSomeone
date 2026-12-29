@@ -15,7 +15,10 @@ export class S3Objects implements ObjectBackend {
     config: S3ClientConfig,
   ) {
     if (!bucket) throw Error('S3 bucket required');
-    this.client = new S3Client(config);
+    this.client = new S3Client({
+      requestHandler: { connectionTimeout: 5000, requestTimeout: 30000 },
+      ...config,
+    });
   }
   async put(key: string, bytes: Buffer, mime: string) {
     await this.client.send(

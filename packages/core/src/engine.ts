@@ -42,6 +42,10 @@ export interface Turn extends Message {
 }
 export class Engine {
   private stopped = false;
+  get isStopping() {
+    return this.stopped;
+  }
+  private shutdownTask?: Promise<void>;
   private temporaryStops = new Set<Promise<void>>();
   private controllers = new Map<string, AbortController>();
   private cancelled = new Set<string>();
@@ -95,14 +99,19 @@ export class Engine {
     await this.inbox.queue.drain();
     for (const e of this.temporary.values()) await e.drain();
   }
-  async shutdown() {
-    if (this.stopped) return;
+  beginShutdown() {
     this.stopped = true;
     for (const c of this.controllers.values()) c.abort();
-    for (const e of this.temporary.values()) await e.shutdown();
-    await Promise.allSettled(this.temporaryStops);
-    await this.inbox.queue.drain();
-    this.temporary.clear();
+    for (const e of this.temporary.values()) e.beginShutdown();
+  }
+  shutdown() {
+    this.beginShutdown();
+    return (this.shutdownTask ??= (async () => {
+      for (const e of this.temporary.values()) await e.shutdown();
+      await Promise.allSettled(this.temporaryStops);
+      await this.inbox.queue.drain();
+      this.temporary.clear();
+    })());
   }
 
   deliveryAllowed(turn: Turn) {
@@ -357,6 +366,10 @@ export class Engine {
                   instructions(
                     character,
                     {
+                      ...this.store.get<{ id: string; value: Partial<Style> }>(
+                        'settings',
+                        'default-style',
+                      )?.value,
                       ...(guild?.style ? { length: guild.style } : {}),
                       ...(guild?.relation ? { relation: guild.relation } : {}),
                       ...this.store.get<{ id: string; value: Partial<Style> }>(

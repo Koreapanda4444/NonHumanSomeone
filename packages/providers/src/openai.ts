@@ -22,6 +22,9 @@ export class OpenAIProvider implements TextProvider {
   ) {
     if (!key || !model) throw Error('OpenAI credentials and model required');
   }
+  get modelId() {
+    return this.model;
+  }
   async generate(input: ModelInput) {
     const response = schema.parse(
       await post(

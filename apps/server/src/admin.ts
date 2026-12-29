@@ -1,3 +1,4 @@
+import { tracked } from './app.js';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { owner, type AppDependencies, ApiError } from './app.js';
@@ -12,6 +13,7 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
     res.json({
       service: 'NHS Engine',
       provider: engine.provider.name,
+      model: engine.provider.modelId ?? 'mock',
       platforms:
         deps.platforms?.snapshot() ??
         Object.fromEntries(
@@ -43,35 +45,39 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
       },
     }),
   );
-  app.patch('/api/v1/admin/settings', owner, async (req, res) => {
-    const input = z
-      .object({
-        imagesEnabled: z.boolean().optional(),
-        rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]).optional(),
-        dailyCalls: z.number().int().min(1).max(100000).optional(),
-        maxTokens: z.number().int().min(80).max(16384).optional(),
-        platform: z.enum(['web', 'discord', 'instagram']).optional(),
-        enabled: z.boolean().optional(),
-      })
-      .strict()
-      .parse(req.body);
-    store.transaction(() => {
-      if (input.imagesEnabled !== undefined)
-        store.put('settings', { id: 'images-enabled', value: input.imagesEnabled });
-      if (input.rating !== undefined)
-        store.put('settings', { id: 'server-rating', value: input.rating });
-      if (input.dailyCalls !== undefined)
-        store.put('settings', { id: 'usage-limits', dailyCalls: input.dailyCalls });
-      if (input.maxTokens !== undefined)
-        store.put('settings', { id: 'generation', maxTokens: input.maxTokens });
+  app.patch(
+    '/api/v1/admin/settings',
+    owner,
+    tracked(deps, async (req, res) => {
+      const input = z
+        .object({
+          imagesEnabled: z.boolean().optional(),
+          rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]).optional(),
+          dailyCalls: z.number().int().min(1).max(100000).optional(),
+          maxTokens: z.number().int().min(80).max(16384).optional(),
+          platform: z.enum(['web', 'discord', 'instagram']).optional(),
+          enabled: z.boolean().optional(),
+        })
+        .strict()
+        .parse(req.body);
+      store.transaction(() => {
+        if (input.imagesEnabled !== undefined)
+          store.put('settings', { id: 'images-enabled', value: input.imagesEnabled });
+        if (input.rating !== undefined)
+          store.put('settings', { id: 'server-rating', value: input.rating });
+        if (input.dailyCalls !== undefined)
+          store.put('settings', { id: 'usage-limits', dailyCalls: input.dailyCalls });
+        if (input.maxTokens !== undefined)
+          store.put('settings', { id: 'generation', maxTokens: input.maxTokens });
+        if (input.platform && input.enabled !== undefined)
+          store.put('settings', { id: 'platform:' + input.platform, enabled: input.enabled });
+        permissionChange(store);
+      });
       if (input.platform && input.enabled !== undefined)
-        store.put('settings', { id: 'platform:' + input.platform, enabled: input.enabled });
-      permissionChange(store);
-    });
-    if (input.platform && input.enabled !== undefined)
-      await deps.platforms?.setEnabled(input.platform, input.enabled);
-    res.json({ ok: true });
-  });
+        await deps.platforms?.setEnabled(input.platform, input.enabled);
+      res.json({ ok: true });
+    }),
+  );
   app.get('/api/v1/admin/usage', owner, (_req, res) => {
     const usage = store.list<Usage>('usage');
     res.json({

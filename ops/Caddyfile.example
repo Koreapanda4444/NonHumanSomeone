@@ -1,0 +1,10 @@
+# Replace the example domain. Keep Web/admin behind SSH forwarding or a private VPN.
+nhs.example.invalid {
+  @public path /webhooks/instagram /media/*
+  handle @public {
+    reverse_proxy 127.0.0.1:3000
+  }
+  handle {
+    respond 404
+  }
+}

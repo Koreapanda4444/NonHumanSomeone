@@ -1,0 +1,17 @@
+services:
+  nhs:
+    build: .
+    init: true
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - nhs-data:/data
+    restart: unless-stopped
+    stop_grace_period: 120s
+volumes:
+  nhs-data:

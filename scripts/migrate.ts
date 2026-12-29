@@ -1,3 +1,4 @@
+import { acquireDataLock } from '../apps/server/src/data-lock.js';
 import { readFileSync, statSync, realpathSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { SqliteRepository } from '../packages/storage/src/index.js';
@@ -24,6 +25,7 @@ if (
   throw Error('Source and destination must differ');
 const input = { state: read(stateFile), ...(settingsFile ? { settings: read(settingsFile) } : {}) },
   mapping = read(mappingFile) as Mapping;
+const release = await acquireDataLock(process.env.DATA_DIR ?? '.data');
 const store = new SqliteRepository(destination);
 try {
   if (!store.get('characters', 'heesu')) new CharacterCatalog(store).create(heesu);
@@ -47,4 +49,5 @@ try {
     console.log(JSON.stringify(migration.apply(input, mapping)));
 } finally {
   store.close();
+  await release();
 }
