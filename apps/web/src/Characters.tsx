@@ -77,6 +77,11 @@ export function CharactersPage({
   room?: Room;
   onAssigned: () => void;
 }) {
+  const [importReview, setImportReview] = useState<{
+    document: unknown;
+    baseRevision: number;
+    changes: { path: string; before: unknown; after: unknown }[];
+  }>();
   const [list, setList] = useState<Record[]>([]),
     [draft, setDraft] = useState<Character>(),
     [interestsText, setInterestsText] = useState(''),
@@ -189,6 +194,68 @@ export function CharactersPage({
           {error}
         </p>
       )}
+      {owner && (
+        <section className="card">
+          <label>
+            캐릭터 JSON 가져오기
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setImportReview(undefined);
+                if (file.size > 100000) {
+                  setError('파일은 100KB 이하여야 해요.');
+                  return;
+                }
+                void file
+                  .text()
+                  .then((text) =>
+                    api<NonNullable<typeof importReview>>(
+                      '/characters/import/review',
+                      'POST',
+                      JSON.parse(text),
+                    ),
+                  )
+                  .then(setImportReview)
+                  .catch((e) => setError(errorText(e)));
+              }}
+            />
+          </label>
+          {importReview && (
+            <>
+              <p>
+                현재 버전 {importReview.baseRevision} · 변경 {importReview.changes.length}건.
+                대화·기억과 파일 자산은 가져오지 않아요.
+              </p>
+              <ul>
+                {importReview.changes.map((c) => (
+                  <li key={c.path}>
+                    {c.path}: {JSON.stringify(c.before)} → {JSON.stringify(c.after)}
+                  </li>
+                ))}
+              </ul>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  void action('/characters/import', 'POST', {
+                    document: importReview.document,
+                    expectedRevision: importReview.baseRevision,
+                  }).then((result) => {
+                    if (result) {
+                      setImportReview(undefined);
+                      setNotice('캐릭터 설정을 가져왔어요.');
+                    }
+                  });
+                }}
+              >
+                검토한 설정 가져오기
+              </button>
+            </>
+          )}
+        </section>
+      )}
       <div className="character-grid">
         {list.map((c) => (
           <article className="card" key={c.id}>
@@ -221,6 +288,28 @@ export function CharactersPage({
               ))}
             </div>
             <div className="toolbar spaced">
+              {owner && (
+                <button
+                  onClick={() => {
+                    void api('/characters/' + c.id + '/export')
+                      .then((bundle) => {
+                        const url = URL.createObjectURL(
+                            new Blob([JSON.stringify(bundle, null, 2)], {
+                              type: 'application/json',
+                            }),
+                          ),
+                          a = document.createElement('a');
+                        a.href = url;
+                        a.download = c.id + '.nhs-character.json';
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      })
+                      .catch((e) => setError(errorText(e)));
+                  }}
+                >
+                  설정 내보내기
+                </button>
+              )}
               <button onClick={() => open(c)}>
                 {owner ? '편집 · 미리보기' : '설정 · 미리보기'}
               </button>

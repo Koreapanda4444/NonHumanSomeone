@@ -1,3 +1,8 @@
+import {
+  exportCharacter,
+  reviewCharacter,
+  importCharacter,
+} from '../../../packages/core/src/character-transfer.js';
 import { effectiveSettings } from '../../../packages/core/src/effective-settings.js';
 import { tracked } from './app.js';
 import type { Express, Request } from 'express';
