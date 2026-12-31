@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Room, Repository } from './ports.js';
+import { ConversationSessions } from './conversation-sessions.js';
 const score = z.number().int().min(0).max(100);
 export const characterSchema = z
   .object({
@@ -96,6 +97,7 @@ export class CharacterCatalog {
     if (!room) throw Error('Room not found');
     const segment = room.characterId === characterId ? room.segment : randomUUID();
     this.store.transaction(() => {
+      new ConversationSessions(this.store).clearRoom(roomId);
       this.store.put('rooms', {
         ...room,
         characterId,

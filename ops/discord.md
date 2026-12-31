@@ -76,3 +76,9 @@ CONVERSATION starts with an actual mention or bot reply. Within its initial
 short answer to the bot's question. Another person's laughter, a reply addressed
 to a human, a name alone and an explicit topic change do not create a reply.
 Only human input renews the window; generated output and regeneration do not.
+
+`!mode timeout 1..600` sets the current room's follow-up window in seconds;
+`!mode timeout inherit` returns to the parent/server value or the 90-second default.
+Changing timing does not enable a legacy room. Sessions end at the exact expiry
+boundary, explicit goodbye, character or mode change, shutdown and restart.
+Regeneration and a slow bot response never renew the last human-input timestamp.

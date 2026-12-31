@@ -3,6 +3,8 @@ import type { Repository, Room } from '../../../core/src/ports.js';
 import { CharacterCatalog } from '../../../core/src/characters.js';
 import { permissionChange } from '../../../core/src/links.js';
 import { participationModeSchema } from '../../../core/src/participation-modes.js';
+import { followupWindowSchema } from '../../../core/src/participation-modes.js';
+import { ConversationSessions } from '../../../core/src/conversation-sessions.js';
 const schema = z
   .object({
     disabled: z.boolean().optional(),
@@ -11,6 +13,7 @@ const schema = z
     characterId: z.string().optional(),
     relation: z.enum(['up', 'same', 'down']).optional(),
     mode: participationModeSchema.optional(),
+    followupWindowMs: followupWindowSchema.optional(),
   })
   .strict();
 export type GuildSettings = z.infer<typeof schema> & { id: string };
@@ -35,6 +38,7 @@ export class DiscordSettings {
           this.apply(r);
           const current = this.store.get<Room>('rooms', r.id)!;
           this.store.put('rooms', { ...current, policyVersion: current.policyVersion + 1 });
+          new ConversationSessions(this.store).clearRoom(current.id);
         }
       permissionChange(this.store);
       return next;

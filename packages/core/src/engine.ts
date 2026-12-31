@@ -85,6 +85,7 @@ export class Engine {
     this.inbox = new Inbox(store);
     this.outbox = new Outbox(store);
     this.conversations = new ConversationSessions(store);
+    this.conversations.clearAll();
     // A process restart never replays a generation or an uncertain external send.
     for (const item of store.list<InboxRecord>('inbox'))
       if (item.id.startsWith('instagram-webhook:') && item.status === 'received') continue;
@@ -124,6 +125,7 @@ export class Engine {
     for (const e of this.temporary.values()) await e.drain();
   }
   beginShutdown() {
+    if (!this.stopped) this.conversations.clearAll();
     this.stopped = true;
     for (const c of this.controllers.values()) c.abort();
     for (const e of this.temporary.values()) e.beginShutdown();
@@ -364,7 +366,13 @@ export class Engine {
             mode: effective.participation.mode,
             conversationContinuation:
               effective.participation.mode === 'CONVERSATION' &&
-              this.conversations.allows(e, room, character, at),
+              this.conversations.allows(
+                e,
+                room,
+                character,
+                at,
+                new ParticipationModes(this.store).window(room).windowMs,
+              ),
             participation: behavior?.participation ?? false,
             initiative: character.traits.initiative,
             relevant: e.replyToBot || followup,
@@ -579,7 +587,11 @@ export class Engine {
         this.store.put('turns', turn);
         if (turn.status === 'sent')
           this.store.put('settings', { id: 'last-participation:' + room.id, at });
-        if (turn.status === 'sent' && effective.participation.mode === 'CONVERSATION')
+        if (
+          turn.status === 'sent' &&
+          !this.stopped &&
+          effective.participation.mode === 'CONVERSATION'
+        )
           this.conversations.delivered(e, room, character, at, turn.text);
         if (turn.status === 'sent')
           new StateService(this.store).delivered(room, character, at, e.text);

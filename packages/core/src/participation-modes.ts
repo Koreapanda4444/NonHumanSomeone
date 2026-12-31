@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { Repository, Room } from './ports.js';
+import { ConversationSessions } from './conversation-sessions.js';
+export const followupWindowSchema = z.number().int().min(1000).max(600000);
 export const participationModeSchema = z.enum(['OFF', 'MENTION', 'CONVERSATION', 'AUTO', 'ALWAYS']);
 export type ParticipationMode = z.infer<typeof participationModeSchema>;
 export const participationSettingSchema = z
@@ -25,8 +27,56 @@ export class ParticipationModes {
       : undefined;
   }
   private bump(predicate: (room: Room) => boolean) {
-    for (const room of this.store.list<Room>('rooms').filter(predicate))
+    for (const room of this.store.list<Room>('rooms').filter(predicate)) {
       this.store.put('rooms', { ...room, policyVersion: room.policyVersion + 1 });
+      new ConversationSessions(this.store).clearRoom(room.id);
+    }
+  }
+  window(room: Room): { windowMs: number; source: string } {
+    const own = this.store.get<{ id: string; followupWindowMs: number }>(
+      'settings',
+      'participation-timing:' + room.id,
+    );
+    const parentId = room.threadId
+      ? JSON.stringify([room.platform, room.accountId, room.externalRoomId, ''])
+      : undefined;
+    const parent = parentId
+      ? this.store.get<{ id: string; followupWindowMs: number }>(
+          'settings',
+          'participation-timing:' + parentId,
+        )
+      : undefined;
+    const guild = room.guildId
+      ? this.store.get<{ id: string; followupWindowMs?: number }>(
+          'settings',
+          'discord-guild:' + room.guildId,
+        )
+      : undefined;
+    const value = own ?? parent ?? (guild?.followupWindowMs === undefined ? undefined : guild);
+    return {
+      windowMs: value ? followupWindowSchema.parse(value.followupWindowMs) : 90000,
+      source: own ? 'room' : parent ? 'parent' : value ? 'guild' : 'default',
+    };
+  }
+  setWindow(room: Room, milliseconds?: number) {
+    const value = milliseconds === undefined ? undefined : followupWindowSchema.parse(milliseconds);
+    return this.store.transaction(() => {
+      if (!this.store.get('rooms', room.id)) throw Error('Room not found');
+      const id = 'participation-timing:' + room.id;
+      if (value === undefined) this.store.remove('settings', id);
+      else this.store.put('settings', { id, followupWindowMs: value });
+      this.bump(
+        (candidate) =>
+          candidate.id === room.id ||
+          (!room.threadId &&
+            room.externalRoomId !== undefined &&
+            Boolean(candidate.threadId) &&
+            candidate.platform === room.platform &&
+            candidate.accountId === room.accountId &&
+            candidate.externalRoomId === room.externalRoomId),
+      );
+      return this.window(room);
+    });
   }
   setRoom(room: Room, mode: unknown) {
     const setting = participationSettingSchema.parse({ mode });

@@ -77,10 +77,18 @@ export class DiscordCommands {
       const modes = new ParticipationModes(store);
       const status = () => {
         const result = modes.resolve(room);
-        return `참여 모드: ${result.mode} · 출처: ${result.source}`;
+        return `참여 모드: ${result.mode} · 출처: ${result.source} · 후속: ${modes.window(room).windowMs / 1000}초`;
       };
       if (!arg || arg === 'status') return status();
       if (!admin) return '소유자 또는 이 범위의 관리자만 참여 모드를 바꿀 수 있어.';
+      if (arg === 'timeout') {
+        if (command.args.length !== 2) return '!mode timeout 1~600 또는 !mode timeout inherit';
+        const seconds = second === 'inherit' ? undefined : Number(second);
+        if (seconds !== undefined && (!Number.isInteger(seconds) || seconds < 1 || seconds > 600))
+          return '!mode timeout 1~600 또는 !mode timeout inherit';
+        const value = modes.setWindow(room, seconds === undefined ? undefined : seconds * 1000);
+        return `후속 발언 시간: ${value.windowMs / 1000}초 · 출처: ${value.source}`;
+      }
       const server = arg === 'server';
       const value = server ? second : arg;
       if (server && !input.guildId) return '서버 기본값은 허용된 서버 채널에서 바꿔줘.';
@@ -118,6 +126,7 @@ export class DiscordCommands {
     if (command.name === 'memory' || command.name === 'reset') {
       if (input.guildId) {
         if (command.name === 'reset' && admin) {
+          this.engine.conversations.clearRoom(room.id);
           store.put('rooms', {
             ...room,
             segment: randomUUID(),
@@ -128,6 +137,7 @@ export class DiscordCommands {
         return '개인 기억 관리는 DM 또는 웹에서 해줘.';
       }
       if (command.name === 'reset' || arg === 'reset' || arg === 'clear') {
+        this.engine.conversations.clearRoom(room.id);
         const service = new MemoryService(store);
         for (const m of store
           .list<Memory>('memories')
