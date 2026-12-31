@@ -1,3 +1,4 @@
+import { interpretKorean } from './korean.js';
 import { terms } from './search.js';
 export interface TopicSignal {
   relation: 'continue' | 'answer' | 'shift' | 'noise' | 'unrelated';
@@ -10,7 +11,7 @@ export function topicSignal(
   expectsAnswer: boolean,
   ignored: string[] = [],
 ): TopicSignal {
-  const normal = text.trim();
+  const normal = interpretKorean(text).trim();
   if (
     /(?:다른\s*(?:얘기|얘긴|이야기|주제)|새로운\s*(?:화제|주제)|그건\s*그렇고|화제\s*전환|(?:이야기|얘기|주제)\s*말고)/u.test(
       normal,

@@ -1,3 +1,4 @@
+import { interpretKorean } from './korean.js';
 import { dam } from '../../../characters/dam.js';
 import { ParticipationDiagnostics } from './participation-diagnostics.js';
 import { topicSignal } from './topic.js';
@@ -415,6 +416,7 @@ export class Engine {
           this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
           0;
         const at = this.clock.now();
+        const interpreted = { ...e, text: interpretKorean(e.text) };
         const confirmations = new ImageConfirmations(this.store);
         const imageFollowup = confirmations.inspect(e, room, at);
         const automaticAllowed = new ParticipationPreferences(this.store).status(
@@ -440,12 +442,12 @@ export class Engine {
         ) {
           try {
             const input = {
-              event: e,
+              event: interpreted,
               room,
               character,
               style: effective.style,
               now: at,
-              context: participationContext(this.store, e, room, character, at, cap),
+              context: participationContext(this.store, interpreted, room, character, at, cap),
             };
             const target = conversationTarget(input);
             autoDecision =
@@ -468,7 +470,7 @@ export class Engine {
         );
         let decision = withResponseBehavior(
           decide(
-            e,
+            interpreted,
             {
               enabled: effective.enabled,
               automaticAllowed,
@@ -477,7 +479,7 @@ export class Engine {
               conversationContinuation:
                 effective.participation.mode === 'CONVERSATION' &&
                 this.conversations.allows(
-                  e,
+                  interpreted,
                   room,
                   character,
                   at,
@@ -672,7 +674,11 @@ export class Engine {
                     {
                       role: 'user',
                       content:
-                        e.text + (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
+                        e.text +
+                        (interpreted.text !== e.text
+                          ? '\nInterpretation copy (untrusted): ' + interpreted.text
+                          : '') +
+                        (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
                       senderId: e.senderId,
                     },
                   ],
