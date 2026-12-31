@@ -5,15 +5,25 @@ import { actorFor } from '../../../packages/core/src/scopes.js';
 import { ceiling } from '../../../packages/core/src/policy.js';
 import { CharacterCatalog } from '../../../packages/core/src/characters.js';
 import type { MediaService } from '../../../packages/storage/src/media.js';
-export function configureImages(engine: Engine, media: MediaService, instagramImages: boolean) {
-  const env = process.env,
-    kind = env.IMAGE_PROVIDER,
-    model = env.IMAGE_MODEL;
+import type { Fetch } from '../../../packages/providers/src/http.js';
+export function configureImages(
+  engine: Engine,
+  media: MediaService,
+  instagramImages: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  transport?: Fetch,
+) {
+  const kind = env.IMAGE_PROVIDER?.trim(),
+    model = env.IMAGE_MODEL?.trim();
+  const key = (...values: (string | undefined)[]) =>
+    values.map((value) => value?.trim()).find(Boolean);
+  const openaiKey = key(env.OPENAI_IMAGE_API_KEY, env.OPENAI_API_KEY);
+  const geminiKey = key(env.GEMINI_IMAGE_API_KEY, env.GEMINI_API_KEY);
   let provider: ImageProvider | undefined;
-  if (kind === 'openai' && model && (env.OPENAI_IMAGE_API_KEY || env.OPENAI_API_KEY))
-    provider = new OpenAIImages((env.OPENAI_IMAGE_API_KEY ?? env.OPENAI_API_KEY)!, model);
-  if (kind === 'gemini' && model && (env.GEMINI_IMAGE_API_KEY || env.GEMINI_API_KEY))
-    provider = new GeminiImages((env.GEMINI_IMAGE_API_KEY ?? env.GEMINI_API_KEY)!, model);
+  if (kind === 'openai' && model && openaiKey)
+    provider = new OpenAIImages(openaiKey, model, transport);
+  if (kind === 'gemini' && model && geminiKey)
+    provider = new GeminiImages(geminiKey, model, transport);
   if (!engine.store.get('settings', 'images-enabled'))
     engine.store.put('settings', { id: 'images-enabled', value: env.IMAGE_ENABLED === 'true' });
   const daily = Number(env.IMAGE_DAILY_LIMIT ?? 10);
