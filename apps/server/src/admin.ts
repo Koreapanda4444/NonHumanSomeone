@@ -1,3 +1,4 @@
+import { ParticipationDiagnostics } from '../../../packages/core/src/participation-diagnostics.js';
 import {
   classifierConfigSchema,
   ModelAssistedAutonomy,
@@ -25,6 +26,11 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
     store.put('settings', { id: 'autonomy-classifier', value });
     permissionChange(store);
     res.json(value);
+  });
+  app.get('/api/v1/admin/participation/decisions', owner, (req, res) => {
+    const roomId = typeof req.query.roomId === 'string' ? req.query.roomId : undefined;
+    if (roomId && !store.get('rooms', roomId)) throw new ApiError(404, 'Room not found');
+    res.json(new ParticipationDiagnostics(store).recent(engine.clock.now(), roomId));
   });
   app.get('/api/v1/admin/status', owner, (req, res) =>
     res.json({

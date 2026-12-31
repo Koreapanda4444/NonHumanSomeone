@@ -1,3 +1,4 @@
+import { ParticipationDiagnostics } from './participation-diagnostics.js';
 import { topicSignal } from './topic.js';
 import { terms } from './search.js';
 import { effectiveSettings } from './effective-settings.js';
@@ -104,6 +105,7 @@ export class Engine {
     this.autonomyQuota = new AutonomyQuota(store);
     this.autonomyQuota.recover();
     this.conversations.clearAll();
+    new ParticipationDiagnostics(store).prune(clock.now());
     // A process restart never replays a generation or an uncertain external send.
     for (const item of store.list<InboxRecord>('inbox'))
       if (item.id.startsWith('instagram-webhook:') && item.status === 'received') continue;
@@ -508,6 +510,11 @@ export class Engine {
           else
             decision = { action: 'ignore', behavior: 'IGNORE', reasonCode: reservation.reasonCode };
         }
+        const diagnostics = new ParticipationDiagnostics(this.store);
+        const diagnosticId = diagnostics.record(room.id, at, {
+          ...decision,
+          classificationCalled: autoDecision?.classificationCalled,
+        });
         const base = {
           roomId: room.id,
           at,
@@ -613,7 +620,8 @@ export class Engine {
             decision.action === 'react'
               ? { text: '👍', tokens: 0 }
               : (image ??
-                (await this.provider.generate({
+                (diagnostics.generated(diagnosticId),
+                await this.provider.generate({
                   system:
                     instructions(
                       character,

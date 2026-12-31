@@ -105,3 +105,9 @@ one attempt, no repair). Hourly reservations are independent of reply budgets;
 failed/late calls remain counted. Exhaustion, malformed output and timeout choose
 silence. No classifiers are called for names, unrelated conversations or direct
 requests. These endpoints use normal owner authentication and CSRF protection.
+
+`GET /api/v1/admin/participation/decisions?roomId=...` is owner-only. It
+returns at most 100 recent decisions with behavior, a fixed reason code and
+actual classifier/generation call flags. Records contain no input, reply or
+model prompt; they expire after 24 hours and are bounded per room. Operations
+displays this endpoint and provides the opt-in classifier controls.

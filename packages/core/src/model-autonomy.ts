@@ -87,12 +87,13 @@ export class ModelAssistedAutonomy implements AutonomyPort {
         .strict()
         .parse(JSON.parse(output.text));
       return {
+        classificationCalled: true,
         behavior,
         action: behavior === 'IGNORE' ? 'ignore' : behavior === 'REACT' ? 'react' : 'reply',
         reasonCode: 'model_classification',
       };
     } catch {
-      return unavailable();
+      return { ...unavailable(), classificationCalled: true };
     } finally {
       clearTimeout(timer);
       abort.abort();

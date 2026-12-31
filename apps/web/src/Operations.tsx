@@ -44,6 +44,22 @@ export function OperationsPage() {
     enabled: false,
     items: [],
   });
+  const [classifier, setClassifier] = useState({
+    enabled: false,
+    hourlyCalls: 10,
+    timeoutMs: 1500,
+  });
+  const [decisions, setDecisions] = useState<
+    {
+      id: string;
+      roomId: string;
+      at: number;
+      behavior: string;
+      reasonCode: string;
+      classificationCalled: boolean;
+      generationCalled: boolean;
+    }[]
+  >([]);
   const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState<Status>(),
     [usage, setUsage] = useState<Usage>(),
@@ -68,8 +84,12 @@ export function OperationsPage() {
       api<Usage>('/admin/usage'),
       api<Delivery[]>('/admin/deliveries'),
       api<NonNullable<typeof settings>>('/admin/settings'),
+      api<typeof classifier>('/admin/participation/classifier'),
+      api<typeof decisions>('/admin/participation/decisions'),
     ])
-      .then(([s, u, d, c]) => {
+      .then(([s, u, d, c, classifierValue, decisionRows]) => {
+        setClassifier(classifierValue);
+        setDecisions(decisionRows);
         setStatus(s);
         setUsage(u);
         setDeliveries(d);
@@ -119,6 +139,53 @@ export function OperationsPage() {
         재시작으로 중단된 요청: {status?.interruptedRequests ?? 0}건. 생성·발송 중이던 요청은 자동
         재생하지 않아요.
       </p>
+      <section className="card">
+        <h2>자율 참여 판단</h2>
+        <label>
+          <input
+            type="checkbox"
+            checked={classifier.enabled}
+            onChange={(e) => setClassifier({ ...classifier, enabled: e.target.checked })}
+          />
+          애매한 경우 모델 보조 판정 사용
+        </label>
+        <label>
+          판정 시간당 상한
+          <input
+            type="number"
+            min="0"
+            max="1000"
+            value={classifier.hourlyCalls}
+            onChange={(e) => setClassifier({ ...classifier, hourlyCalls: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          판정 제한 시간(ms)
+          <input
+            type="number"
+            min="10"
+            max="5000"
+            value={classifier.timeoutMs}
+            onChange={(e) => setClassifier({ ...classifier, timeoutMs: Number(e.target.value) })}
+          />
+        </label>
+        <button
+          disabled={busy}
+          onClick={() => void change('/admin/participation/classifier', 'PUT', classifier)}
+        >
+          판정 설정 적용
+        </button>
+        <p>최근 24시간 판단 최대 100건. 본문은 보관하지 않아요.</p>
+        <ul>
+          {decisions.slice(0, 10).map((d) => (
+            <li key={d.id}>
+              {status?.effectiveRooms?.find((r) => r.roomId === d.roomId)?.name ?? '대화'} ·{' '}
+              {d.behavior} · {d.reasonCode} · 판정 호출 {d.classificationCalled ? '있음' : '없음'} ·
+              생성 호출 {d.generationCalled ? '있음' : '없음'}
+            </li>
+          ))}
+        </ul>
+      </section>
       <div className="character-grid">
         {Object.entries(status?.platforms ?? {}).map(([name, p]) => (
           <section className="card" key={name}>
