@@ -1,3 +1,5 @@
+import { topicSignal } from './topic.js';
+import { terms } from './search.js';
 import { effectiveSettings } from './effective-settings.js';
 import { ParticipationModes } from './participation-modes.js';
 import { ConversationSessions } from './conversation-sessions.js';
@@ -52,6 +54,7 @@ export interface Turn extends Message {
   timestampPrecision?: 'record';
   participationKind?: 'direct' | 'automatic';
   behavior?: ResponseBehavior;
+  autonomous?: boolean;
 }
 export class Engine {
   private stopped = false;
@@ -155,12 +158,46 @@ export class Engine {
     })());
   }
 
+  private automaticStillRelevant(turn: Turn) {
+    if (!turn.autonomous) return true;
+    const source = this.store.get<InboxRecord>('inbox', turn.sourceEventId);
+    if (!source) return false;
+    const later = this.store
+      .list<Turn>('turns')
+      .filter(
+        (t) =>
+          t.roomId === turn.roomId &&
+          t.segment === turn.segment &&
+          t.role === 'user' &&
+          t.sequence > turn.sequence &&
+          !t.deleted,
+      );
+    return later.every((t) => {
+      const e = this.store.get<InboxRecord>('inbox', t.sourceEventId)?.event;
+      if (!e || e.bot || !['message', 'audio'].includes(e.kind)) return true;
+      if (
+        e.otherTarget ||
+        e.direct ||
+        directedToBot(e) ||
+        (e.replyAuthorId && e.replyAuthorId !== e.accountId)
+      )
+        return false;
+      return ['continue', 'answer'].includes(
+        topicSignal(e.text, [...terms(source.event.text)], false).relation,
+      );
+    });
+  }
   deliveryAllowed(turn: Turn) {
     const room = this.store.get<Room>('rooms', turn.roomId);
     return Boolean(
       !this.stopped &&
       (!this.options.scopeCheck || this.options.scopeCheck(turn)) &&
       room &&
+      this.automaticStillRelevant(turn) &&
+      (() => {
+        const source = this.sourceEvent(turn.sourceEventId);
+        return source && isMember(this.store, room.id, actorFor(this.store, source));
+      })() &&
       new ParticipationModes(this.store).resolve(room).mode !== 'OFF' &&
       (turn.participationKind !== 'automatic' ||
         (() => {
@@ -481,6 +518,11 @@ export class Engine {
           policyVersion: room.policyVersion,
           permissionVersion,
           behavior: decision.behavior,
+          autonomous:
+            effective.participation.mode === 'AUTO' &&
+            !e.direct &&
+            !directedToBot(e) &&
+            !imageFollowup,
           participationKind: (e.direct ||
           directedToBot(e) ||
           (imageFollowup && imageFollowup.action !== 'other')
@@ -551,12 +593,14 @@ export class Engine {
         parentSignal?.addEventListener('abort', parentAbort, { once: true });
         this.controllers.set(turn.id, abort);
         try {
+          if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
           if (!permitted(e.text, cap)) throw Error('rating_input');
           const files =
             decision.action === 'react'
               ? undefined
               : await this.options.prepare?.(e, actorFor(this.store, e), room);
           abort.signal.throwIfAborted();
+          if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
           const confirmation = imageFollowup
             ? confirmations.claim(imageFollowup, e, record.id)
             : undefined;
