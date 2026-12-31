@@ -10,6 +10,7 @@ const rest = new REST().setToken(token);
 const commands = [
   'help',
   'status',
+  'mode',
   'reset',
   'memory',
   'image',

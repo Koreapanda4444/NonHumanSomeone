@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Engine } from '../packages/core/src/engine.js';
+import { SqliteRepository } from '../packages/storage/src/index.js';
+import { MockProvider } from '../packages/providers/src/mock.js';
+import { DiscordCommands, slashCommand } from '../packages/adapters/src/discord/commands.js';
+import { discordEvent, type DiscordInput } from '../packages/adapters/src/discord/adapter.js';
+import { ParticipationModes } from '../packages/core/src/participation-modes.js';
+test('C70 text and slash mode commands share scoped authorization persistence and inheritance', async () => {
+  const store = new SqliteRepository(),
+    engine = new Engine(store, new MockProvider(), { now: () => 1000 });
+  const policy = {
+    guilds: new Set(['g', 'other']),
+    channels: new Set(['c']),
+    dmUsers: new Set<string>(),
+    admins: new Set(['admin']),
+    adminRoles: new Set(['role']),
+  };
+  const commands = new DiscordCommands(engine, policy),
+    modes = new ParticipationModes(store);
+  const input: DiscordInput = {
+    id: 'query',
+    accountId: 'bot',
+    senderId: 'ordinary',
+    bot: false,
+    guildId: 'g',
+    channelId: 'c',
+    text: '!mode',
+    mentioned: false,
+    send: async () => 'remote',
+  };
+  let sequence = 0;
+  const run = (args: string[], senderId = 'admin', guildId = 'g', slash = false) =>
+    commands.execute(
+      { ...input, id: String(++sequence), senderId, guildId },
+      slash ? slashCommand('mode', args.join(' ')) : { name: 'mode', args },
+    );
+  try {
+    assert.match((await run([], 'ordinary'))!, /LEGACY/);
+    assert.match((await run(['ALWAYS'], 'ordinary'))!, /관리자/);
+    assert.match((await run(['server', 'MENTION']))!, /MENTION/);
+    assert.match((await run(['CONVERSATION'], 'admin', 'g', true))!, /CONVERSATION/);
+    assert.match((await run(['inherit']))!, /MENTION/);
+    const other = engine.roomFor(discordEvent({ ...input, guildId: 'other' }, 1000));
+    assert.equal(modes.resolve(other).mode, 'LEGACY');
+    store.put('identities', {
+      id: JSON.stringify(['discord', 'bot', 'owner-external']),
+      platform: 'discord',
+      accountId: 'bot',
+      externalId: 'owner-external',
+      userId: 'owner',
+      active: true,
+    });
+    store.put('users', { id: 'owner', role: 'owner' });
+    assert.match((await run(['AUTO'], 'owner-external'))!, /AUTO/);
+    const room = engine.roomFor(discordEvent(input, 1000));
+    assert.equal(new ParticipationModes(store).read(room)?.mode, 'AUTO');
+    assert.match((await run(['invalid']))!, /!mode/);
+    assert.equal(modes.read(room)?.mode, 'AUTO');
+    assert.match((await run(['server', 'OFF']))!, /OFF/);
+    assert.match((await run(['ALWAYS']))!, /OFF/);
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});

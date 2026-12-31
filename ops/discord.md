@@ -47,3 +47,16 @@ style: character defaults, then global defaults, server settings, then room
 overrides. Image enablement requires the global switch, server and room permission,
 and a configured provider. `!image on` changes the server switch and reports if a
 higher-level switch or missing provider still prevents generation.
+
+## Participation mode commands
+
+`!mode` reports the resolved mode and its source. An owner or designated scope
+administrator can use `!mode MENTION`, `!mode CONVERSATION`, `!mode AUTO`,
+`!mode ALWAYS` or `!mode OFF`; `!mode inherit` removes the current override.
+`!mode server MODE` changes the server default and `!mode server inherit` clears
+it. Slash `mode` uses the same handler and arguments. Command registration stays
+an explicit operator action.
+
+A thread falls back to its parent channel, then the server. Upper OFF, server
+pause, platform pause and allowlists cannot be bypassed by a lower override.
+Existing rooms without a mode remain LEGACY until explicitly changed.

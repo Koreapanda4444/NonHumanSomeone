@@ -1,4 +1,8 @@
 import { effectiveSettings } from '../../../core/src/effective-settings.js';
+import {
+  ParticipationModes,
+  participationModeSchema,
+} from '../../../core/src/participation-modes.js';
 import { DiscordSettings } from './settings.js';
 import { randomUUID } from 'node:crypto';
 import type { Engine } from '../../../core/src/engine.js';
@@ -50,8 +54,10 @@ export class DiscordCommands {
       actorId = actorFor(store, event),
       now = this.engine.clock.now();
     const [arg, second] = command.args;
-    const admin = commandAdmin(input, this.policy);
-    const read = new Set(['help', 'status']);
+    const admin =
+      commandAdmin(input, this.policy) ||
+      store.get<{ id: string; role: string }>('users', actorId)?.role === 'owner';
+    const read = new Set(['help', 'status', 'mode']);
     if (
       !read.has(command.name) &&
       command.name !== 'link' &&
@@ -66,7 +72,31 @@ export class DiscordCommands {
         ? this.voice.command(input, command.args, admin)
         : '음성 기능이 설정되지 않았어.';
     if (command.name === 'help')
-      return '!status · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+      return '!status · !mode [OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit] · !mode server MODE · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+    if (command.name === 'mode') {
+      const modes = new ParticipationModes(store);
+      const status = () => {
+        const result = modes.resolve(room);
+        return `참여 모드: ${result.mode} · 출처: ${result.source}`;
+      };
+      if (!arg || arg === 'status') return status();
+      if (!admin) return '소유자 또는 이 범위의 관리자만 참여 모드를 바꿀 수 있어.';
+      const server = arg === 'server';
+      const value = server ? second : arg;
+      if (server && !input.guildId) return '서버 기본값은 허용된 서버 채널에서 바꿔줘.';
+      if (!value || command.args.length > (server ? 2 : 1))
+        return '!mode MODE|inherit 또는 !mode server MODE|inherit';
+      if (['inherit', 'reset'].includes(value.toLowerCase())) {
+        if (server) modes.setGuild(input.guildId!, undefined);
+        else modes.resetRoom(room);
+      } else {
+        const parsed = participationModeSchema.safeParse(value.toUpperCase());
+        if (!parsed.success) return '!mode OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit';
+        if (server) modes.setGuild(input.guildId!, parsed.data);
+        else modes.setRoom(room, parsed.data);
+      }
+      return status();
+    }
     if (command.name === 'status') {
       const effective = effectiveSettings(
         store,
