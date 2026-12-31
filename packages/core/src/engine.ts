@@ -9,7 +9,7 @@ import {
 } from './types.js';
 import type { Repository, Room } from './ports.js';
 import { ProgressEvents } from './progress.js';
-import { decide } from './decision.js';
+import { decide, relatedFollowup } from './decision.js';
 import { StateService } from './state.js';
 import { SummaryService } from './summaries.js';
 import { budgetHistory } from './search.js';
@@ -356,13 +356,20 @@ export class Engine {
           'settings',
           'last-participation:' + room.id,
         );
+        const followup = relatedFollowup(
+          e,
+          this.turns(room.id).filter((turn) => turn.segment === room.segment && turn.rating <= cap),
+          actorFor(this.store, e),
+          at,
+        );
         const decision = decide(
           e,
           {
             enabled: !guild?.disabled && behavior?.enabled !== false && platform?.enabled !== false,
             participation: behavior?.participation ?? false,
             initiative: character.traits.initiative,
-            relevant: e.replyToBot,
+            relevant: e.replyToBot || followup,
+            followup,
             imageConfirmation: Boolean(imageFollowup),
             lastSpokeAt: last?.at,
           },
