@@ -4,6 +4,7 @@ import { ConversationSessions } from './conversation-sessions.js';
 import { ParticipationPreferences } from './participation-preferences.js';
 import type { AutonomyPort } from './autonomy.js';
 import { participationContext } from './autonomy.js';
+import { LocalAutonomy } from './local-autonomy.js';
 import {
   eventKey,
   roomKey,
@@ -63,6 +64,7 @@ export class Engine {
   readonly inbox: Inbox;
   readonly outbox: Outbox;
   readonly conversations: ConversationSessions;
+  readonly autonomy: AutonomyPort;
   constructor(
     readonly store: Repository,
     readonly provider: TextProvider,
@@ -91,6 +93,7 @@ export class Engine {
     this.inbox = new Inbox(store);
     this.outbox = new Outbox(store);
     this.conversations = new ConversationSessions(store);
+    this.autonomy = options.autonomy ?? new LocalAutonomy();
     this.conversations.clearAll();
     // A process restart never replays a generation or an uncertain external send.
     for (const item of store.list<InboxRecord>('inbox'))
@@ -400,7 +403,7 @@ export class Engine {
             autoDecision =
               target.kind === 'human'
                 ? { action: 'ignore', reasonCode: target.reasonCode }
-                : await this.options.autonomy?.evaluate(input);
+                : await this.autonomy.evaluate(input);
           } catch {
             /* Conservative silence, no provider fallback. */
           }

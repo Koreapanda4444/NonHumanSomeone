@@ -98,6 +98,8 @@ still handled under the room's mode and upper stops. Web account/room settings
 provide the same personal room switch. Revocation is checked again before a
 pending automatic answer is sent and preserved in the private recovery journal.
 
-AUTO has an optional evaluator port; without an evaluator, uncertain autonomous
-participation stays silent. Enabling a channel mode never creates permission for
+AUTO uses a local deterministic evaluator by default. Interests, continuity,
+initiative, recent speaking and channel density contribute to its score; names
+never add relevance. Uncertain local results stay silent. An optional evaluator
+port remains available behind the same authorization checks. Enabling a channel mode never creates permission for
 other rooms, disallowed identities or an opted-out user.

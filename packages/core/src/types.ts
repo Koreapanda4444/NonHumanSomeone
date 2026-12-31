@@ -55,6 +55,7 @@ export interface TurnContext {
   budget: number;
 }
 export interface Decision {
+  score?: number;
   action: 'ignore' | 'react' | 'reply' | 'image' | 'audio' | 'command';
   reasonCode: string;
   expiresAt?: number;
