@@ -45,6 +45,7 @@ function redact(store: Repository, table: Table, id: string) {
       ...row,
       text: '',
       confirmation: undefined,
+      pieces: undefined,
       deleted: true,
       ...(table === 'memories' || table === 'summaries' ? { status: 'deleted' } : {}),
     });

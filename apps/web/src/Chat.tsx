@@ -8,6 +8,7 @@ export interface Turn {
   senderId: string;
   role: 'user' | 'assistant';
   text: string;
+  pieces?: string[];
   status: string;
   sourceEventId: string;
   at: number;
@@ -251,7 +252,12 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                 이전 자료 · 시각은 기록 단위 · 전송 {t.status === 'sent' ? '확인' : '미검증'}
               </span>
             )}
-            {t.text && <div className="message-body">{t.text}</div>}
+            {t.text &&
+              (t.pieces?.length ? t.pieces : [t.text]).map((piece, i) => (
+                <div className="message-body" key={i}>
+                  {piece}
+                </div>
+              ))}
             {t.attachments?.map((file) => (
               <div className="attachment" key={file.id}>
                 {file.mime.startsWith('image/') && (

@@ -1,3 +1,4 @@
+import { composeMessages, compositionSettings } from './message-composition.js';
 import { factReference, consistencyGuidance } from './context-consistency.js';
 import { repetitionGuidance, suppressRepetition } from './repetition.js';
 import { adaptiveStyle } from './adaptive-style.js';
@@ -62,6 +63,7 @@ export interface Turn extends Message {
   participationKind?: 'direct' | 'automatic';
   behavior?: ResponseBehavior;
   autonomous?: boolean;
+  pieces?: string[];
 }
 export class Engine {
   private stopped = false;
@@ -241,7 +243,7 @@ export class Engine {
     this.outbox.cancel((a) => a.sourceEventId === source);
     const turn = this.store.get<Turn>('turns', source + ':assistant');
     if (turn && turn.status !== 'sent')
-      this.store.put('turns', { ...turn, status: 'cancelled', text: '' });
+      this.store.put('turns', { ...turn, status: 'cancelled', text: '', pieces: undefined });
   }
   clearTemporary(actorId?: string) {
     for (const [id, e] of this.temporary) {
@@ -729,6 +731,10 @@ export class Engine {
                 }
               : {}),
             text: output.text,
+            pieces:
+              !image && decision.action !== 'react'
+                ? composeMessages(output.text, record.id, compositionSettings(this.store, room.id))
+                : [output.text],
             rating: Math.max(
               classify(output.text) as number,
               ...memories.map((m) => m.rating),
@@ -779,6 +785,7 @@ export class Engine {
           turn = {
             ...turn,
             text: '',
+            pieces: undefined,
             status: abort.signal.aborted || !this.deliveryAllowed(turn) ? 'cancelled' : 'failed',
             reasonCode: abort.signal.aborted
               ? 'cancelled'

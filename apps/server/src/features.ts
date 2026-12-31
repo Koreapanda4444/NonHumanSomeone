@@ -1,4 +1,8 @@
 import {
+  compositionSchema,
+  compositionSettings,
+} from '../../../packages/core/src/message-composition.js';
+import {
   exportCharacter,
   reviewCharacter,
   importCharacter,
@@ -165,6 +169,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     const room = roomAccess(deps, req);
     res.json({
       room,
+      composition: compositionSettings(store, room.id),
       effective: effectiveSettings(store, room, chars.revision(room.characterId, room.revision)),
       style: store.get('settings', 'room-style:' + room.id),
       behavior: store.get('settings', 'room-behavior:' + room.id),
@@ -180,6 +185,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         style: characterSchema.shape.style.partial().optional(),
         enabled: z.boolean().optional(),
         participation: z.boolean().optional(),
+        composition: compositionSchema.partial().optional(),
       })
       .strict()
       .parse(req.body);
@@ -191,6 +197,11 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         ...(input.rating !== undefined ? { rating: input.rating } : {}),
         policyVersion: current.policyVersion + 1,
       });
+      if (input.composition)
+        store.put('settings', {
+          id: 'message-composition:' + room.id,
+          value: { ...compositionSettings(store, room.id), ...input.composition },
+        });
       if (input.style) store.put('settings', { id: 'room-style:' + room.id, value: input.style });
       if (input.enabled !== undefined || input.participation !== undefined)
         store.put('settings', {

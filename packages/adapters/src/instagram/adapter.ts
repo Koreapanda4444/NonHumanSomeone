@@ -1,3 +1,4 @@
+import { platformChunks } from '../../../core/src/message-composition.js';
 import { sendFailure } from '../../../core/src/failures.js';
 import { actorFor } from '../../../core/src/scopes.js';
 import { DeliveryCancelled } from '../../../core/src/outbox.js';
@@ -66,15 +67,10 @@ export class InstagramAdapter {
   async send(event: IncomingEvent, text: string, turn?: Turn) {
     const client = this.clients.get(event.accountId);
     if (!client) throw Error('Receiving account not configured');
-    let offset = 0,
-      index = 0,
+    let index = 0,
       remoteId = '';
-    while (offset < text.length) {
-      let end = Math.min(text.length, offset + 1000);
-      if (/[\uD800-\uDBFF]/.test(text[end - 1]!)) end--;
-      const part = text.slice(offset, end),
-        id = eventKey(event) + ':assistant:part:' + index++;
-      offset = end;
+    for (const part of (turn?.pieces ?? [text]).flatMap((piece) => platformChunks(piece, 1000))) {
+      const id = eventKey(event) + ':assistant:part:' + index++;
       this.engine.outbox.enqueue(
         {
           actionId: id,

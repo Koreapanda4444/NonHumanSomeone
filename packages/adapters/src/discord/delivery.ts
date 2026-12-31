@@ -1,23 +1,10 @@
+import { platformChunks } from '../../../core/src/message-composition.js';
 import { actorFor as importActor } from '../../../core/src/scopes.js';
 import { Outbox, DeliveryRejected, DeliveryCancelled } from '../../../core/src/outbox.js';
 import type { IncomingEvent } from '../../../core/src/types.js';
 import { eventKey } from '../../../core/src/types.js';
 import type { DiscordInput } from './adapter.js';
-export function splitText(text: string, limit = 2000) {
-  if (limit < 2) throw Error('Chunk limit too small');
-  const result: string[] = [];
-  let rest = text;
-  while (rest.length > limit) {
-    let at = limit;
-    if (/[\uD800-\uDBFF]/.test(rest[at - 1]!)) at--;
-    const breakAt = Math.max(rest.lastIndexOf('\n', at - 1), rest.lastIndexOf(' ', at - 1));
-    if (breakAt > at / 2) at = breakAt + 1;
-    result.push(rest.slice(0, at));
-    rest = rest.slice(at);
-  }
-  if (rest) result.push(rest);
-  return result;
-}
+export const splitText = (text: string, limit = 2000) => platformChunks(text, limit);
 export function invalidReference(error: unknown) {
   const e = error as { code?: number; rawError?: { errors?: { message_reference?: unknown } } };
   return e.code === 10008 || (e.code === 50035 && Boolean(e.rawError?.errors?.message_reference));
@@ -36,10 +23,11 @@ export async function sendChunks(
   input: DiscordInput,
   text: string,
   allowed: () => boolean = () => true,
+  pieces: string[] = [text],
 ) {
   let firstId: string | undefined;
   const root = eventKey(event) + ':assistant';
-  for (const [index, chunk] of splitText(text).entries()) {
+  for (const [index, chunk] of pieces.flatMap((piece) => splitText(piece)).entries()) {
     const id = root + ':chunk:' + index;
     outbox.enqueue(
       {

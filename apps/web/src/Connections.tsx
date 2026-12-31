@@ -50,6 +50,7 @@ export function ConnectionsPage({
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [settings, setSettings] = useState<{
+      composition?: { frequency: number; maxPieces: number };
       behavior?: { enabled?: boolean; participation?: boolean };
       style?: { value?: { length?: string; address?: string } };
     }>();
@@ -292,6 +293,38 @@ export function ConnectionsPage({
                 />
                 관련 화제에서 참여 허용 · 공개 채널은 기본 멘션 방식
               </label>
+              <div className="form-grid">
+                <label>
+                  의미별 메시지 나누기 빈도
+                  <select
+                    value={settings?.composition?.frequency ?? 0}
+                    onChange={(e) =>
+                      roomChange({ composition: { frequency: Number(e.target.value) } })
+                    }
+                  >
+                    {[0, 25, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  최대 메시지 수
+                  <select
+                    value={settings?.composition?.maxPieces ?? 3}
+                    onChange={(e) =>
+                      roomChange({ composition: { maxPieces: Number(e.target.value) } })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n}개
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <div className="form-grid">
                 <label>
                   대화 표현 상한

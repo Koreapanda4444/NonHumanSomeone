@@ -142,6 +142,7 @@ export class DiscordAdapter {
         input,
         text,
         () => !turn || this.engine.deliveryAllowed(turn),
+        turn?.pieces,
       );
     });
     if (turn) await sendFailure(this.engine, merged, turn, (text) => input.send(text));
