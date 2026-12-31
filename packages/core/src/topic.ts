@@ -29,7 +29,9 @@ export function topicSignal(
   if (!query.length) return { relation: 'unrelated', reasonCode: 'no_topic_evidence', score: 0 };
   if (
     topic.length &&
-    /^(?:그건|그거|그럼|그러면|그래서|이건|이거|그 방법|그 기능|아까 말한|거기).+/u.test(normal)
+    /^(?:그건|그거|그럼|그러면|그래서|이건|이거|그 방법|그 기능|그 설명|아까 말한|거기).+/u.test(
+      normal,
+    )
   )
     return { relation: 'continue', reasonCode: 'contextual_reference', score: 0.8 };
   const overlap = query.filter((term) => topic.includes(term) && !excluded.has(term)).length;

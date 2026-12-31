@@ -34,12 +34,13 @@ export class Inbox {
     event: IncomingEvent,
     work: (record: InboxRecord) => Promise<T>,
     accepted?: (record: InboxRecord) => void,
+    scopeKey = roomKey(event),
   ): Promise<T | undefined> {
     const record = this.store.transaction(() => {
       const id = eventKey(event);
       const originals = [...new Set([event.eventId, ...(event.sourceEventIds ?? [])])];
       if (originals.some((eventId) => this.has({ ...event, eventId }))) return;
-      const key = 'sequence:' + roomKey(event);
+      const key = 'sequence:' + scopeKey;
       const value = this.store.get<{ id: string; value: number }>('settings', key)?.value ?? 0;
       this.store.put('settings', { id: key, value: value + 1 });
       const r: InboxRecord = { id, event, sequence: value + 1, status: 'received' };
@@ -58,7 +59,7 @@ export class Inbox {
       return r;
     });
     if (!record) return;
-    return this.queue.run(roomKey(event), async () => {
+    return this.queue.run(scopeKey, async () => {
       const current = this.store.get<InboxRecord>('inbox', record.id);
       if (!current) return;
       this.store.put('inbox', { ...current, status: 'processing' });

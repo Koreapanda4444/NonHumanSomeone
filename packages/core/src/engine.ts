@@ -201,6 +201,37 @@ export class Engine {
       );
     });
   }
+  private partialStillRelevant(turn: Turn) {
+    const sent = this.store
+      .list<import('./outbox.js').OutboxRecord>('outbox')
+      .some((r) => r.payloadRef === turn.id && r.id !== turn.id && r.status === 'sent');
+    if (!sent) return true;
+    const source = this.sourceEvent(turn.sourceEventId);
+    if (!source) return false;
+    return this.store
+      .list<Turn>('turns')
+      .filter(
+        (t) =>
+          t.roomId === turn.roomId &&
+          t.segment === turn.segment &&
+          t.role === 'user' &&
+          t.sequence > turn.sequence &&
+          !t.deleted,
+      )
+      .every((t) => {
+        const e = this.sourceEvent(t.sourceEventId);
+        if (!e || e.bot || !['message', 'audio'].includes(e.kind)) return true;
+        if (
+          e.otherTarget ||
+          directedToBot(e) ||
+          /^(?:아니|정정|취소|그만|다시)/u.test(e.text.trim())
+        )
+          return false;
+        return ['continue', 'answer'].includes(
+          topicSignal(e.text, [...terms(source.text)], false).relation,
+        );
+      });
+  }
   deliveryAllowed(turn: Turn) {
     const room = this.store.get<Room>('rooms', turn.roomId);
     return Boolean(
@@ -208,6 +239,7 @@ export class Engine {
       (!this.options.scopeCheck || this.options.scopeCheck(turn)) &&
       room &&
       this.automaticStillRelevant(turn) &&
+      this.partialStillRelevant(turn) &&
       (() => {
         const source = this.sourceEvent(turn.sourceEventId);
         return source && isMember(this.store, room.id, actorFor(this.store, source));
@@ -848,6 +880,28 @@ export class Engine {
         if (!this.store.get('rooms', room.id) || !this.store.get('inbox', record.id))
           return undefined;
         this.emit({ roomId: room.id, turnId: turn.id, status: turn.status, at: this.clock.now() });
+        if (turn.status === 'cancelled') {
+          const delivered = this.store
+            .list<import('./outbox.js').OutboxRecord>('outbox')
+            .filter((r) => r.payloadRef === turn.id && r.id !== turn.id && r.status === 'sent')
+            .map((r) => r.text);
+          turn = {
+            ...turn,
+            text: delivered.join('\n\n'),
+            pieces: delivered,
+            deliveredPieces: delivered.length,
+          };
+        }
+        const latest = this.store.get<Turn>('turns', turn.id);
+        if (latest?.deleted)
+          turn = {
+            ...turn,
+            deleted: true,
+            text: '',
+            pieces: undefined,
+            confirmation: undefined,
+            deliveredPieces: 0,
+          };
         this.store.put('turns', turn);
         if (turn.status === 'sent')
           this.store.put('settings', { id: 'last-participation:' + room.id, at });
@@ -869,6 +923,15 @@ export class Engine {
         return turn;
       },
       (record) => this.accepted(record),
+      (() => {
+        const r = this.roomFor(e);
+        return JSON.stringify([
+          r.platform,
+          r.accountId,
+          r.externalRoomId ?? r.id,
+          r.threadId ?? '',
+        ]);
+      })(),
     );
   }
 }
