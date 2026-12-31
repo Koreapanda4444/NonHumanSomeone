@@ -3,6 +3,7 @@ import { ParticipationModes } from './participation-modes.js';
 import { ConversationSessions } from './conversation-sessions.js';
 import { ParticipationPreferences } from './participation-preferences.js';
 import type { AutonomyPort } from './autonomy.js';
+import { participationContext } from './autonomy.js';
 import {
   eventKey,
   roomKey,
@@ -393,6 +394,7 @@ export class Engine {
               room,
               character,
               now: at,
+              context: participationContext(this.store, e, room, character, at, cap),
             });
           } catch {
             /* Conservative silence, no provider fallback. */
