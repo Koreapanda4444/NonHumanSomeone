@@ -117,7 +117,16 @@ export function registerRooms(app: Express, deps: AppDependencies) {
         .filter((t) => !t.deleted && t.expiresAt > now())
         .map((t) => ({
           ...t,
-          text: t.role === 'assistant' && t.status !== 'sent' && !t.imported ? '' : t.text,
+          pieces:
+            t.status === 'sent' || t.imported
+              ? t.pieces
+              : t.pieces?.slice(0, t.deliveredPieces ?? 0),
+          text:
+            (t.deliveredPieces ?? 0) > 0 && t.status !== 'sent'
+              ? (t.pieces ?? []).slice(0, t.deliveredPieces).join('\n\n')
+              : t.role === 'assistant' && t.status !== 'sent' && !t.imported
+                ? ''
+                : t.text,
           attachments: (t.attachmentIds ?? []).map((id) => {
             try {
               return (

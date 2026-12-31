@@ -58,3 +58,12 @@ Character JSON export uses `nhs.character` format version 1. Import first shows
 changes, then applies a reviewed revision atomically. Concurrent edits require
 a new review. Exports include no account, conversation, memory or credentials;
 local profile-file references are removed because they are installation-specific.
+
+Room settings control semantic-message frequency (default 0%), maximum pieces
+(1–3), a bounded 0–3000 ms interval and immediate sending. Generation happens
+once; platform length chunks retain their own delivery IDs. Web displays
+acknowledged pieces incrementally. Discord typing is refreshed only during
+active work, and refresh stops at success, cancellation or error. Discord's
+native indicator expires according to the platform when there is no outgoing
+message; the API has no immediate “clear typing” operation. Instagram has no
+configured typing capability and receives no fabricated typing events.

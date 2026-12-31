@@ -1,3 +1,5 @@
+import { deliveryGap } from './delivery-timing.js';
+import { DeliveryCancelled } from './outbox.js';
 import { composeMessages, compositionSettings } from './message-composition.js';
 import { factReference, consistencyGuidance } from './context-consistency.js';
 import { repetitionGuidance, suppressRepetition } from './repetition.js';
@@ -64,6 +66,7 @@ export interface Turn extends Message {
   behavior?: ResponseBehavior;
   autonomous?: boolean;
   pieces?: string[];
+  deliveredPieces?: number;
 }
 export class Engine {
   private stopped = false;
@@ -229,6 +232,42 @@ export class Engine {
         ?.enabled !== false,
     );
   }
+  private async sendWeb(turn: Turn) {
+    if ((turn.pieces?.length ?? 0) < 2) return;
+    const timing = compositionSettings(this.store, turn.roomId);
+    for (const [index, piece] of turn.pieces!.entries()) {
+      if (index > 0 && !timing.immediate)
+        await deliveryGap(timing.gapMs, () => this.deliveryAllowed(turn));
+      const id = turn.id + ':webpiece:' + index;
+      this.outbox.enqueue(
+        {
+          actionId: id,
+          sourceEventId: turn.sourceEventId,
+          destination: { platform: 'web', accountId: 'local', roomId: turn.roomId },
+          kind: 'text',
+          payloadRef: turn.id,
+          policyVersion: turn.policyVersion ?? 1,
+        },
+        piece,
+      );
+      const result = await this.outbox.dispatch(
+        id,
+        async () => {},
+        () => this.deliveryAllowed(turn),
+      );
+      if (result.status !== 'sent') throw new DeliveryCancelled('Web delivery stopped');
+      turn.deliveredPieces = index + 1;
+      const current = this.store.get<Turn>('turns', turn.id);
+      if (current && !current.deleted)
+        this.store.put('turns', { ...current, deliveredPieces: turn.deliveredPieces });
+      this.emit({
+        roomId: turn.roomId,
+        turnId: turn.id,
+        status: 'delivering',
+        at: this.clock.now(),
+      });
+    }
+  }
   cancel(id: string, actorId: string): void {
     const source = id.endsWith(':assistant') ? id.slice(0, -10) : id;
     const record = this.store.get<InboxRecord>('inbox', source);
@@ -349,7 +388,7 @@ export class Engine {
   }
   async receive(
     e: IncomingEvent,
-    send: (text: string, turn?: Turn) => Promise<void | string> = async () => {},
+    send?: (text: string, turn?: Turn) => Promise<void | string>,
     parentSignal?: AbortSignal,
   ): Promise<Turn | undefined> {
     if (this.stopped) return;
@@ -765,7 +804,12 @@ export class Engine {
           });
           const delivered = await this.outbox.dispatch(
             turn.id,
-            async (action) => send(action.text, turn),
+            async (action) =>
+              send
+                ? send(action.text, turn)
+                : e.platform === 'web'
+                  ? this.sendWeb(turn)
+                  : undefined,
             () => this.deliveryAllowed(turn),
           );
           turn = { ...turn, status: delivered.status, reasonCode: delivered.reasonCode };

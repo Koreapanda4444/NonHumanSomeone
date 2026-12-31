@@ -1,3 +1,5 @@
+import { deliveryGap } from '../../../core/src/delivery-timing.js';
+import { compositionSettings } from '../../../core/src/message-composition.js';
 import { platformChunks } from '../../../core/src/message-composition.js';
 import { sendFailure } from '../../../core/src/failures.js';
 import { actorFor } from '../../../core/src/scopes.js';
@@ -70,6 +72,12 @@ export class InstagramAdapter {
     let index = 0,
       remoteId = '';
     for (const part of (turn?.pieces ?? [text]).flatMap((piece) => platformChunks(piece, 1000))) {
+      const timing = compositionSettings(this.engine.store, this.engine.roomFor(event).id);
+      if (index > 0 && !timing.immediate)
+        await deliveryGap(
+          timing.gapMs,
+          () => this.webhook.enabled() && (!turn || this.engine.deliveryAllowed(turn)),
+        );
       const id = eventKey(event) + ':assistant:part:' + index++;
       this.engine.outbox.enqueue(
         {

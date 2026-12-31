@@ -50,7 +50,13 @@ export function ConnectionsPage({
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [settings, setSettings] = useState<{
-      composition?: { frequency: number; maxPieces: number };
+      composition?: {
+        frequency: number;
+        maxPieces: number;
+        gapMs: number;
+        immediate: boolean;
+        typing: boolean;
+      };
       behavior?: { enabled?: boolean; participation?: boolean };
       style?: { value?: { length?: string; address?: string } };
     }>();
@@ -292,6 +298,35 @@ export function ConnectionsPage({
                   onChange={(e) => roomChange({ participation: e.target.checked })}
                 />
                 관련 화제에서 참여 허용 · 공개 채널은 기본 멘션 방식
+              </label>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={settings?.composition?.immediate ?? true}
+                  onChange={(e) => roomChange({ composition: { immediate: e.target.checked } })}
+                />
+                조각을 즉시 전송
+              </label>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={settings?.composition?.typing ?? true}
+                  onChange={(e) => roomChange({ composition: { typing: e.target.checked } })}
+                />
+                지원 플랫폼에서 입력 중 표시
+              </label>
+              <label>
+                조각 간격(ms)
+                <select
+                  value={settings?.composition?.gapMs ?? 0}
+                  onChange={(e) => roomChange({ composition: { gapMs: Number(e.target.value) } })}
+                >
+                  {[0, 300, 700, 1500, 3000].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
               </label>
               <div className="form-grid">
                 <label>

@@ -1,3 +1,6 @@
+import { TypingLease } from '../../../core/src/delivery-timing.js';
+import { compositionSettings } from '../../../core/src/message-composition.js';
+import { eventKey } from '../../../core/src/types.js';
 import { sendAttachments } from './delivery.js';
 import type { MediaService } from '../../../storage/src/media.js';
 import { sendChunks } from './delivery.js';
@@ -37,6 +40,7 @@ export interface DiscordInput {
   voiceChannelId?: string;
   voiceParticipants?: string[];
   send: (text: string, reply?: boolean) => Promise<string>;
+  typing?: () => Promise<void>;
   react?: (emoji: string) => Promise<void>;
   sendFiles?: (text: string, files: { name: string; bytes: Uint8Array }[]) => Promise<string>;
 }
@@ -127,24 +131,44 @@ export class DiscordAdapter {
     this.prepareRoom(event);
     const merged = await this.bursts.push(event);
     if (!merged) return;
-    const turn = await this.engine.receive(merged, async (text, turn) => {
-      if (turn?.attachmentIds?.length) {
-        if (!this.media) throw Error('Attachment storage unavailable');
-        return sendAttachments(this.engine, merged, input, turn, this.media);
-      }
-      if (text === '👍' && input.react) {
-        await input.react(text);
-        return 'reaction:' + input.id;
-      }
-      return sendChunks(
-        this.engine.outbox,
-        merged,
-        input,
-        text,
-        () => !turn || this.engine.deliveryAllowed(turn),
-        turn?.pieces,
-      );
+    const root = eventKey(merged) + ':assistant',
+      room = this.engine.roomFor(merged);
+    const typing =
+      input.typing && compositionSettings(this.engine.store, room.id).typing
+        ? new TypingLease(input.typing, () => {
+            const t = this.engine.findTurn(root);
+            return Boolean(t && t.behavior !== 'REACT' && this.engine.deliveryAllowed(t));
+          })
+        : undefined;
+    const unsubscribe = this.engine.progress.subscribe((p) => {
+      if (p.turnId !== root) return;
+      if (['generating', 'checking'].includes(p.status)) typing?.start();
+      else typing?.stop();
     });
+    let turn: import('../../../core/src/engine.js').Turn | undefined;
+    try {
+      turn = await this.engine.receive(merged, async (text, turn) => {
+        if (turn?.attachmentIds?.length) {
+          if (!this.media) throw Error('Attachment storage unavailable');
+          return sendAttachments(this.engine, merged, input, turn, this.media);
+        }
+        if (text === '👍' && input.react) {
+          await input.react(text);
+          return 'reaction:' + input.id;
+        }
+        return sendChunks(
+          this.engine.outbox,
+          merged,
+          input,
+          text,
+          () => !turn || this.engine.deliveryAllowed(turn),
+          turn?.pieces,
+        );
+      });
+    } finally {
+      unsubscribe();
+      typing?.stop();
+    }
     if (turn) await sendFailure(this.engine, merged, turn, (text) => input.send(text));
     return turn;
   }

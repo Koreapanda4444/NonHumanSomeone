@@ -127,6 +127,9 @@ export async function connectDiscord(
           voiceParticipants: m.member?.voice.channel?.members
             .filter((x) => !x.user.bot)
             .map((x) => x.id),
+          typing: async () => {
+            if ('sendTyping' in m.channel) await m.channel.sendTyping();
+          },
           send: async (text, reply = true) => {
             const payload = {
               content: text,

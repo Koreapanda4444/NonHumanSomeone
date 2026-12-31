@@ -25,6 +25,7 @@ const statusText: Record<string, string> = {
   queued: '대기 중',
   generating: '답변 생성 중',
   checking: '답변 확인 중',
+  delivering: '메시지 전송 중',
   sent: '전송 완료',
   cancelled: '취소됨',
   failed: '실패',

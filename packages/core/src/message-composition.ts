@@ -2,6 +2,9 @@ import { z } from 'zod';
 import type { Repository } from './ports.js';
 export const compositionSchema = z
   .object({
+    gapMs: z.number().int().min(0).max(3000).default(0),
+    immediate: z.boolean().default(true),
+    typing: z.boolean().default(true),
     frequency: z.number().int().min(0).max(100).default(0),
     maxPieces: z.number().int().min(1).max(3).default(3),
   })
@@ -15,7 +18,7 @@ export function compositionSettings(store: Repository, roomId: string) {
 export function composeMessages(
   text: string,
   seed: string,
-  config: z.infer<typeof compositionSchema>,
+  config: Pick<z.infer<typeof compositionSchema>, 'frequency' | 'maxPieces'>,
 ) {
   const sample = [...seed].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 100, 0);
   if (

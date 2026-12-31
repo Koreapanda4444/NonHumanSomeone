@@ -1,3 +1,5 @@
+import { deliveryGap } from '../../../core/src/delivery-timing.js';
+import { compositionSettings } from '../../../core/src/message-composition.js';
 import { platformChunks } from '../../../core/src/message-composition.js';
 import { actorFor as importActor } from '../../../core/src/scopes.js';
 import { Outbox, DeliveryRejected, DeliveryCancelled } from '../../../core/src/outbox.js';
@@ -28,6 +30,17 @@ export async function sendChunks(
   let firstId: string | undefined;
   const root = eventKey(event) + ':assistant';
   for (const [index, chunk] of pieces.flatMap((piece) => splitText(piece)).entries()) {
+    const room = outbox.store
+      .list<import('../../../core/src/ports.js').Room>('rooms')
+      .find(
+        (r) =>
+          r.platform === event.platform &&
+          r.accountId === event.accountId &&
+          (r.externalRoomId ?? r.id) === event.roomId &&
+          (r.threadId ?? '') === (event.threadId ?? ''),
+      );
+    const timing = room ? compositionSettings(outbox.store, room.id) : undefined;
+    if (index > 0 && timing && !timing.immediate) await deliveryGap(timing.gapMs, allowed);
     const id = root + ':chunk:' + index;
     outbox.enqueue(
       {
