@@ -5,6 +5,7 @@ import { ParticipationPreferences } from './participation-preferences.js';
 import type { AutonomyPort } from './autonomy.js';
 import { participationContext } from './autonomy.js';
 import { LocalAutonomy } from './local-autonomy.js';
+import { withResponseBehavior, type ResponseBehavior } from './response-behavior.js';
 import {
   eventKey,
   roomKey,
@@ -49,6 +50,7 @@ export interface Turn extends Message {
   imported?: boolean;
   timestampPrecision?: 'record';
   participationKind?: 'direct' | 'automatic';
+  behavior?: ResponseBehavior;
 }
 export class Engine {
   private stopped = false;
@@ -396,6 +398,7 @@ export class Engine {
               event: e,
               room,
               character,
+              style: effective.style,
               now: at,
               context: participationContext(this.store, e, room, character, at, cap),
             };
@@ -418,30 +421,32 @@ export class Engine {
           actorFor(this.store, e),
           at,
         );
-        const decision = decide(
-          e,
-          {
-            enabled: effective.enabled,
-            automaticAllowed,
-            autoDecision,
-            mode: effective.participation.mode,
-            conversationContinuation:
-              effective.participation.mode === 'CONVERSATION' &&
-              this.conversations.allows(
-                e,
-                room,
-                character,
-                at,
-                new ParticipationModes(this.store).window(room).windowMs,
-              ),
-            participation: behavior?.participation ?? false,
-            initiative: character.traits.initiative,
-            relevant: e.replyToBot || followup,
-            followup,
-            imageConfirmation: Boolean(imageFollowup && imageFollowup.action !== 'other'),
-            lastSpokeAt: last?.at,
-          },
-          at,
+        const decision = withResponseBehavior(
+          decide(
+            e,
+            {
+              enabled: effective.enabled,
+              automaticAllowed,
+              autoDecision,
+              mode: effective.participation.mode,
+              conversationContinuation:
+                effective.participation.mode === 'CONVERSATION' &&
+                this.conversations.allows(
+                  e,
+                  room,
+                  character,
+                  at,
+                  new ParticipationModes(this.store).window(room).windowMs,
+                ),
+              participation: behavior?.participation ?? false,
+              initiative: character.traits.initiative,
+              relevant: e.replyToBot || followup,
+              followup,
+              imageConfirmation: Boolean(imageFollowup && imageFollowup.action !== 'other'),
+              lastSpokeAt: last?.at,
+            },
+            at,
+          ),
         );
         if (decision.action === 'command') return undefined;
         const base = {
@@ -453,6 +458,7 @@ export class Engine {
           sourceEventId: record.id,
           policyVersion: room.policyVersion,
           permissionVersion,
+          behavior: decision.behavior,
           participationKind: (e.direct ||
           directedToBot(e) ||
           (imageFollowup && imageFollowup.action !== 'other')
@@ -543,7 +549,20 @@ export class Engine {
               : (image ??
                 (await this.provider.generate({
                   system:
-                    instructions(character, effective.style, cap) +
+                    instructions(
+                      character,
+                      decision.behavior === 'SHORT_REPLY'
+                        ? { ...effective.style, length: 'short' }
+                        : effective.style,
+                      cap,
+                    ) +
+                    '\nResponse behavior: ' +
+                    decision.behavior +
+                    (decision.behavior === 'JOIN'
+                      ? '. Add one relevant contribution to the current public topic; do not assume you were directly addressed.'
+                      : decision.behavior === 'FOLLOW_UP'
+                        ? '. Continue only this topic; ask at most one relevant clarification when necessary.'
+                        : '') +
                     '\nTemporary fictional state: ' +
                     JSON.stringify(state),
                   messages: [
@@ -570,9 +589,11 @@ export class Engine {
                     },
                   ],
                   ...(files?.media.length ? { media: files.media } : {}),
-                  maxTokens:
+                  maxTokens: Math.min(
+                    decision.behavior === 'SHORT_REPLY' ? 160 : 16384,
                     this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
                       ?.maxTokens ?? 700,
+                  ),
                   signal: abort.signal,
                 })));
           abort.signal.throwIfAborted();

@@ -1,4 +1,5 @@
 import { topicSignal, type TopicSignal } from './topic.js';
+import type { Style } from './style.js';
 import type { IncomingEvent, Decision } from './types.js';
 import type { Room } from './ports.js';
 import type { Character } from './characters.js';
@@ -134,6 +135,7 @@ export function participationContext(
   };
 }
 export interface AutonomyInput {
+  style?: Style;
   event: IncomingEvent;
   room: Room;
   character: Character;

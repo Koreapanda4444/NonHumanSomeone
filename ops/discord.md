@@ -103,3 +103,9 @@ initiative, recent speaking and channel density contribute to its score; names
 never add relevance. Uncertain local results stay silent. An optional evaluator
 port remains available behind the same authorization checks. Enabling a channel mode never creates permission for
 other rooms, disallowed identities or an opted-out user.
+
+Local decisions distinguish IGNORE, REACT, SHORT_REPLY, REPLY, FOLLOW_UP and JOIN.
+Reactions bypass text and image generation. A short reply uses a bounded short
+output budget, while direct replies preserve explicit style and length settings.
+FOLLOW_UP stays on the current topic; JOIN contributes to an allowed open topic.
+These are selected behaviors, not extra generation passes or scheduled messages.

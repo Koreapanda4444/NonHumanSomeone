@@ -55,6 +55,7 @@ export interface TurnContext {
   budget: number;
 }
 export interface Decision {
+  behavior?: import('./response-behavior.js').ResponseBehavior;
   score?: number;
   action: 'ignore' | 'react' | 'reply' | 'image' | 'audio' | 'command';
   reasonCode: string;

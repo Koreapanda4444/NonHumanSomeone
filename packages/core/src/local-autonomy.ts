@@ -2,6 +2,7 @@ import type { AutonomyInput, AutonomyPort } from './autonomy.js';
 import type { Decision } from './types.js';
 import { conversationTarget } from './conversation-target.js';
 import { terms } from './search.js';
+import { withResponseBehavior } from './response-behavior.js';
 export interface LocalAssessment {
   decision: Decision;
   score: number;
@@ -85,7 +86,29 @@ export function scoreParticipation(input: AutonomyInput): LocalAssessment {
   };
 }
 export class LocalAutonomy implements AutonomyPort {
-  evaluate(input: AutonomyInput) {
-    return scoreParticipation(input).decision;
+  evaluate(input: AutonomyInput): Decision {
+    const lastHuman = input.context.history.filter((turn) => turn.role === 'user').at(-1);
+    if (
+      conversationTarget(input).kind !== 'human' &&
+      lastHuman?.speakerId === input.context.speakerId &&
+      input.context.history.at(-1)?.role === 'assistant' &&
+      /^(?:고마워|감사합니다|확인|ㅇㅋ|thanks|ok)[.!\s]*$/iu.test(input.event.text)
+    )
+      return {
+        action: 'react' as const,
+        behavior: 'REACT' as const,
+        reasonCode: 'local_acknowledgement',
+        score: 100,
+      };
+    const result = scoreParticipation(input);
+    if (result.decision.action === 'ignore') return withResponseBehavior(result.decision);
+    const length = input.style?.length ?? input.character.style.length;
+    const behavior: Decision['behavior'] =
+      result.decision.reasonCode === 'local_followup'
+        ? 'FOLLOW_UP'
+        : length === 'short' || (result.score < 70 && length !== 'rich')
+          ? 'SHORT_REPLY'
+          : 'JOIN';
+    return { ...result.decision, behavior };
   }
 }
