@@ -1,3 +1,4 @@
+import { repetitionGuidance, suppressRepetition } from './repetition.js';
 import { adaptiveStyle } from './adaptive-style.js';
 import { finishIntentReply } from './utterance-intent.js';
 import { interpretKorean } from './korean.js';
@@ -588,6 +589,7 @@ export class Engine {
           ).filter((t) => t.id !== user.id),
           Math.max(0, 12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0)),
         );
+        const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.text);
         const responseStyle = adaptiveStyle(
           effective.style,
           effective.explicitLength,
@@ -651,6 +653,8 @@ export class Engine {
                         history.reduce((sum, t) => sum + t.text.length, 0) +
                         memories.reduce((sum, m) => sum + m.text.length, 0),
                     }) +
+                    '\n' +
+                    repetitionGuidance(previousReplies) +
                     '\nResponse behavior: ' +
                     decision.behavior +
                     (decision.behavior === 'JOIN'
@@ -702,7 +706,13 @@ export class Engine {
           abort.signal.throwIfAborted();
           if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
           if (!image && decision.action !== 'react')
-            output = { ...output, text: finishIntentReply(output.text, interpreted.text) };
+            output = {
+              ...output,
+              text: suppressRepetition(
+                finishIntentReply(output.text, interpreted.text),
+                previousReplies,
+              ),
+            };
           if (!permitted(output.text, cap)) throw Error('rating_output');
           this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
           turn = {
