@@ -104,7 +104,24 @@ export class DiscordCommands {
         return `참여 모드: ${result.mode} · 출처: ${result.source} · 후속: ${modes.window(room).windowMs / 1000}초`;
       };
       if (!arg || arg === 'status') return status();
+      if (arg === 'limits' && command.args.length === 1)
+        return `자율 참여 한도: ${JSON.stringify(this.engine.autonomyQuota.limits(room))}`;
       if (!admin) return '소유자 또는 이 범위의 관리자만 참여 모드를 바꿀 수 있어.';
+      if (arg === 'limits') {
+        if (command.args.length < 4 || command.args.length > 5)
+          return '!mode limits 간격초 방별시간당 서버시간당 [연속상한]';
+        try {
+          const limits = this.engine.autonomyQuota.set(room, 'guild', {
+            minIntervalMs: Number(second) * 1000,
+            roomHourly: Number(command.args[2]),
+            guildHourly: Number(command.args[3]),
+            maxConsecutive: command.args[4] === undefined ? 1 : Number(command.args[4]),
+          });
+          return `이 서버의 자율 참여 한도: ${JSON.stringify(limits)}`;
+        } catch {
+          return '!mode limits 간격초 방별시간당 서버시간당 [연속상한]';
+        }
+      }
       if (arg === 'timeout') {
         if (command.args.length !== 2) return '!mode timeout 1~600 또는 !mode timeout inherit';
         const seconds = second === 'inherit' ? undefined : Number(second);

@@ -109,3 +109,17 @@ Reactions bypass text and image generation. A short reply uses a bounded short
 output budget, while direct replies preserve explicit style and length settings.
 FOLLOW_UP stays on the current topic; JOIN contributes to an allowed open topic.
 These are selected behaviors, not extra generation passes or scheduled messages.
+
+AUTO reserves capacity before generation across concurrent rooms. Defaults are
+one text contribution per ten minutes, six contributions per room/hour, thirty
+per server/hour and one consecutive text contribution to the same speaker.
+Another human or direct exchange resets the consecutive streak. Reactions count
+toward hourly caps but do not incur a text cooldown. Unknown delivery remains
+counted after restart. Released failed work frees capacity; duplicate inputs and
+bot-only events cannot reserve it.
+
+`!mode limits` shows effective values. Authorized administrators can use
+`!mode limits <cooldownSeconds> <roomHourly> <guildHourly> [maxConsecutive]`
+to change the server-wide default and ceiling. Room overrides may only tighten
+these values. Explicit bot requests bypass autonomous limits, while mode stops,
+allowlists and permissions continue to apply.

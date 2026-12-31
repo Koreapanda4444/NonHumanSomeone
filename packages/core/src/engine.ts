@@ -6,6 +6,7 @@ import type { AutonomyPort } from './autonomy.js';
 import { participationContext } from './autonomy.js';
 import { LocalAutonomy } from './local-autonomy.js';
 import { withResponseBehavior, type ResponseBehavior } from './response-behavior.js';
+import { AutonomyQuota } from './autonomy-quota.js';
 import {
   eventKey,
   roomKey,
@@ -67,6 +68,7 @@ export class Engine {
   readonly outbox: Outbox;
   readonly conversations: ConversationSessions;
   readonly autonomy: AutonomyPort;
+  readonly autonomyQuota: AutonomyQuota;
   constructor(
     readonly store: Repository,
     readonly provider: TextProvider,
@@ -96,6 +98,8 @@ export class Engine {
     this.outbox = new Outbox(store);
     this.conversations = new ConversationSessions(store);
     this.autonomy = options.autonomy ?? new LocalAutonomy();
+    this.autonomyQuota = new AutonomyQuota(store);
+    this.autonomyQuota.recover();
     this.conversations.clearAll();
     // A process restart never replays a generation or an uncertain external send.
     for (const item of store.list<InboxRecord>('inbox'))
@@ -421,7 +425,7 @@ export class Engine {
           actorFor(this.store, e),
           at,
         );
-        const decision = withResponseBehavior(
+        let decision = withResponseBehavior(
           decide(
             e,
             {
@@ -449,6 +453,24 @@ export class Engine {
           ),
         );
         if (decision.action === 'command') return undefined;
+        let quotaId: string | undefined;
+        if (
+          effective.participation.mode === 'AUTO' &&
+          !e.direct &&
+          !directedToBot(e) &&
+          !imageFollowup &&
+          decision.action !== 'ignore'
+        ) {
+          const reservation = this.autonomyQuota.reserve(
+            e,
+            room,
+            at,
+            decision.action === 'react' ? 'reaction' : 'text',
+          );
+          if (reservation.allowed) quotaId = reservation.id;
+          else
+            decision = { action: 'ignore', behavior: 'IGNORE', reasonCode: reservation.reasonCode };
+        }
         const base = {
           roomId: room.id,
           at,
@@ -673,6 +695,11 @@ export class Engine {
         }
         parentSignal?.removeEventListener('abort', parentAbort);
         this.controllers.delete(turn.id);
+        if (quotaId)
+          this.autonomyQuota.settle(
+            quotaId,
+            turn.status === 'sent' ? 'sent' : turn.status === 'unknown' ? 'unknown' : 'released',
+          );
         if (!this.store.get('rooms', room.id) || !this.store.get('inbox', record.id))
           return undefined;
         this.emit({ roomId: room.id, turnId: turn.id, status: turn.status, at: this.clock.now() });
