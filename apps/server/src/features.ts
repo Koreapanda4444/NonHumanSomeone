@@ -41,6 +41,25 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
   const chars = new CharacterCatalog(store),
     memories = new MemoryService(store);
   const schedules = new Schedules(store, deps.now?.() ?? Date.now());
+  app.get(
+    '/api/v1/characters/:id/avatar',
+    tracked(deps, async (req, res) => {
+      const c = req.query.revision
+        ? chars.revision(
+            param(req, 'id'),
+            z.coerce.number().int().positive().parse(req.query.revision),
+          )
+        : chars.get(param(req, 'id'));
+      if (!deps.media || !c.presentation.avatarMediaId) throw new ApiError(404, 'Default avatar');
+      try {
+        const { media, bytes } = await deps.media.read(req.user!.id, c.presentation.avatarMediaId);
+        if (!media.mime.startsWith('image/')) throw Error('not_image');
+        res.set({ 'Content-Type': media.mime, 'Cache-Control': 'no-store' }).send(bytes);
+      } catch {
+        throw new ApiError(404, 'Default avatar');
+      }
+    }),
+  );
   app.get('/api/v1/characters/:id/usage', owner, (req, res) =>
     res.json(
       store

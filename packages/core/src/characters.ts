@@ -51,6 +51,13 @@ export const characterSchema = z
         relation: z.enum(['up', 'same', 'down']),
       })
       .strict(),
+    presentation: z
+      .object({
+        avatarMediaId: z.string().uuid().nullable().default(null),
+        defaultVoice: z.string().max(80).default(''),
+      })
+      .strict()
+      .default({ avatarMediaId: null, defaultVoice: '' }),
     language: z
       .object({
         expressions: z.array(z.string().max(100)).max(20).default([]),

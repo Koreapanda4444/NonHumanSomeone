@@ -30,6 +30,7 @@ const blank = (): Character => ({
     seriousness: 50,
   },
   style: { speech: 'casual', length: 'normal', emoji: 10, address: '', relation: 'same' },
+  presentation: { avatarMediaId: null, defaultVoice: '' },
   language: { expressions: [], avoid: [], replyHabits: [] },
   rating: 0,
   examples: [],
@@ -48,6 +49,7 @@ const definition = (c: Record): Character => ({
   conflicts: c.conflicts,
   traits: c.traits,
   style: c.style,
+  presentation: c.presentation,
   language: c.language,
   rating: c.rating,
   examples: c.examples,
@@ -191,7 +193,18 @@ export function CharactersPage({
         {list.map((c) => (
           <article className="card" key={c.id}>
             <div className="toolbar">
-              <div className="avatar small-avatar">{c.name.slice(0, 1)}</div>
+              <div className="avatar small-avatar">
+                <span>{c.name.slice(0, 1)}</span>
+                {c.presentation.avatarMediaId && (
+                  <img
+                    src={'/api/v1/characters/' + c.id + '/avatar?revision=' + c.revision}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                )}
+              </div>
               <div>
                 <h2>{c.name}</h2>
                 <span className="muted">
@@ -251,6 +264,56 @@ export function CharactersPage({
                 <input value={draft.name} onChange={(e) => update('name', e.target.value)} />
               </label>
             </div>
+            <label>
+              기본 음성 프리셋
+              <input
+                value={draft.presentation.defaultVoice}
+                placeholder="서버 기본 음성"
+                onChange={(e) =>
+                  update('presentation', { ...draft.presentation, defaultVoice: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              프로필 이미지
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={!room}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file || !room) return;
+                  setBusy(true);
+                  void fetch('/api/v1/media', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                      'X-NHS-Request': '1',
+                      'X-Room-ID': room.id,
+                      'X-File-Name': encodeURIComponent(file.name),
+                      'Content-Type': file.type,
+                    },
+                    body: file,
+                  })
+                    .then(async (r) => {
+                      if (!r.ok) throw Error('이미지를 저장하지 못했어요.');
+                      const asset = await r.json();
+                      update('presentation', { ...draft.presentation, avatarMediaId: asset.id });
+                    })
+                    .catch((e) => setError(errorText(e)))
+                    .finally(() => setBusy(false));
+                }}
+              />
+            </label>
+            {draft.presentation.avatarMediaId && (
+              <button
+                onClick={() =>
+                  update('presentation', { ...draft.presentation, avatarMediaId: null })
+                }
+              >
+                기본 프로필 표시
+              </button>
+            )}
             <label>
               가상 생일 (MM-DD)
               <input

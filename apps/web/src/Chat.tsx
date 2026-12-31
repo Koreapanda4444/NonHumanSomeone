@@ -211,7 +211,18 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
       <div className="messages" role="log" aria-label="대화 이력">
         {turns.length === 0 && (
           <div className="empty">
-            <div className="avatar">희</div>
+            <div className="avatar">
+              <span>
+                {characters.find((c) => c.id === room.characterId)?.name.slice(0, 1) ?? 'N'}
+              </span>
+              <img
+                src={'/api/v1/characters/' + room.characterId + '/avatar?revision=' + room.revision}
+                alt=""
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            </div>
             <h2>어떤 이야기를 나눠볼까요?</h2>
             <p>일상, 작업 중인 아이디어, 문득 떠오른 질문까지.</p>
           </div>
@@ -220,7 +231,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
           <article key={t.id} className={'message ' + t.role} data-role={t.role}>
             <div className="message-author">
               {t.role === 'assistant'
-                ? '희수'
+                ? (characters.find((c) => c.id === room.characterId)?.name ?? '캐릭터')
                 : t.senderId === user.id || t.actorId === user.id
                   ? user.name
                   : (directory.find((u) => u.id === t.senderId || u.id === t.actorId)?.name ??

@@ -167,7 +167,21 @@ export class VoiceRooms {
         async (text, turn) => {
           if (!turn || !this.allowed(s, epoch, speaker))
             throw new DeliveryCancelled('Voice consent revoked');
-          const audio = await this.speech.synthesize(actor, room, text, s.abort.signal);
+          let audio: Uint8Array;
+          try {
+            audio = await this.speech.synthesize(actor, room, text, s.abort.signal);
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              error.message === 'unsupported_character_voice' &&
+              this.allowed(s, epoch, speaker) &&
+              this.engine.deliveryAllowed(turn)
+            ) {
+              await this.announce(guildId, text);
+              return 'voice-text:' + event.eventId;
+            }
+            throw error;
+          }
           if (!this.allowed(s, epoch, speaker) || !this.engine.deliveryAllowed(turn))
             throw new DeliveryCancelled('Voice consent revoked');
           await s.handle!.play(audio, s.abort.signal);

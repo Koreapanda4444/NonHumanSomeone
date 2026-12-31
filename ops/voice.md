@@ -44,3 +44,17 @@ therefore be tested on the designated private server before use.
 
 [Voice library contract](https://discord.js.org/docs/packages/voice/main) ·
 [Connection lifecycle](https://discordjs.guide/voice/voice-connections)
+
+Character revisions can choose a supported preset through
+`presentation.defaultVoice`; blank inherits the configured server voice.
+SpeechService validates the provider's preset list before reserving audio usage.
+Unsupported choices retain the text answer; Discord voice announces the text
+fallback and Web returns a clear fallback notice. No custom voice cloning is
+introduced. Preset selection is sent on each independent Realtime response.
+The built-in list follows the [Realtime conversation voice options](https://developers.openai.com/api/docs/guides/realtime-conversations).
+Live audio quality and account availability require separate verification.
+
+Character avatars reference existing media rather than public URLs. The avatar
+endpoint rechecks the viewer's file permissions and expiry on every request.
+Deleted or inaccessible assets return the initial-letter display, including
+older revisions; choosing a profile asset never makes a private room file public.

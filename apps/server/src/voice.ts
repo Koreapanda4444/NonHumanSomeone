@@ -58,12 +58,18 @@ export function registerVoice(app: Express, deps: AppDependencies) {
       if (turn.rating > ctx.cap || !deps.speech)
         throw new ApiError(400, 'Voice unavailable for this reply');
       const abort = cancellation(res),
-        bytes = await deps.speech.synthesize(
-          req.user!.id,
-          room,
-          turn.text,
-          deps.signal ? AbortSignal.any([abort.signal, deps.signal]) : abort.signal,
-        );
+        bytes = await deps.speech
+          .synthesize(
+            req.user!.id,
+            room,
+            turn.text,
+            deps.signal ? AbortSignal.any([abort.signal, deps.signal]) : abort.signal,
+          )
+          .catch((error) => {
+            if (error instanceof Error && error.message === 'unsupported_character_voice')
+              throw new ApiError(409, '선택한 캐릭터 음성이 지원되지 않아 텍스트로 표시해요.');
+            throw error;
+          });
       roomAccess(deps, req, room.id);
       if (deps.store.get<typeof room>('rooms', room.id)?.policyVersion !== room.policyVersion)
         throw new ApiError(400, 'Scope changed');

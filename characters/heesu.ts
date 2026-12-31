@@ -26,6 +26,7 @@ export const heesu: Character = {
     seriousness: 55,
   },
   style: { speech: 'casual', length: 'short', emoji: 15, address: '', relation: 'same' },
+  presentation: { avatarMediaId: null, defaultVoice: '' },
   language: {
     expressions: ['그러게', '좋다'],
     avoid: ['접속해줘', '왜 답 안 해'],

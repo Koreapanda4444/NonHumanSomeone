@@ -1,3 +1,4 @@
+import { CharacterCatalog } from './characters.js';
 import { randomUUID } from 'node:crypto';
 import type { Repository, Room } from './ports.js';
 import { isMember } from './scopes.js';
@@ -15,7 +16,8 @@ export interface SpeechToText {
 }
 export interface TextToSpeech {
   name: string;
-  synthesize(text: string, signal?: AbortSignal): Promise<Uint8Array>;
+  voices?: readonly string[];
+  synthesize(text: string, signal?: AbortSignal, voice?: string): Promise<Uint8Array>;
 }
 export class SpeechService {
   constructor(
@@ -35,6 +37,7 @@ export class SpeechService {
       maxSeconds: 60,
       rawAudioRetained: false,
       generatedVoice: true,
+      voices: this.tts?.voices ?? [],
     };
   }
   private reserve(actorId: string, room: Room, kind: 'stt' | 'tts', seconds: number) {
@@ -94,9 +97,14 @@ export class SpeechService {
   async synthesize(actorId: string, room: Room, text: string, signal?: AbortSignal) {
     if (!this.status().output || !this.tts) throw Error('Speech output is not configured');
     if (!text.trim() || text.length > 1000) throw Error('Read at most 1000 characters at a time');
+    const voice = this.store.get('characters', room.characterId)
+      ? new CharacterCatalog(this.store).revision(room.characterId, room.revision).presentation
+          .defaultVoice
+      : '';
+    if (voice && !this.tts.voices?.includes(voice)) throw Error('unsupported_character_voice');
     const id = this.reserve(actorId, room, 'tts', 60);
     try {
-      const bytes = await this.tts.synthesize(text, signal),
+      const bytes = await this.tts.synthesize(text, signal, voice || undefined),
         audio = await this.decoder.decode(bytes, 'audio/wav', signal);
       signal?.throwIfAborted();
       this.finish(id, audio.seconds, true);
