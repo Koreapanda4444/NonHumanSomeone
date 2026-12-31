@@ -8,7 +8,14 @@ export interface OutboxRecord extends OutgoingAction {
   reasonCode?: string;
 }
 export class DeliveryCancelled extends Error {}
-export class DeliveryRejected extends Error {}
+export class DeliveryRejected extends Error {
+  constructor(
+    message = '',
+    readonly reasonCode = 'rejected',
+  ) {
+    super(message);
+  }
+}
 export class Outbox {
   constructor(
     readonly store: Repository,
@@ -62,7 +69,7 @@ export class Outbox {
             : e instanceof DeliveryRejected
               ? 'failed'
               : 'unknown',
-        reasonCode: e instanceof DeliveryRejected ? 'rejected' : 'unconfirmed',
+        reasonCode: e instanceof DeliveryRejected ? e.reasonCode : 'unconfirmed',
       };
     }
     this.store.transaction(() => {

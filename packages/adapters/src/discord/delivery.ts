@@ -6,7 +6,7 @@ import { Outbox, DeliveryRejected, DeliveryCancelled } from '../../../core/src/o
 import type { IncomingEvent } from '../../../core/src/types.js';
 import { eventKey } from '../../../core/src/types.js';
 import type { DiscordInput } from './adapter.js';
-export const splitText = (text: string, limit = 2000) => platformChunks(text, limit);
+export const splitText = (text: string, limit = 2000) => platformChunks(text, limit, true);
 export function invalidReference(error: unknown) {
   const e = error as { code?: number; rawError?: { errors?: { message_reference?: unknown } } };
   return e.code === 10008 || (e.code === 50035 && Boolean(e.rawError?.errors?.message_reference));

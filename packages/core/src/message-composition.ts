@@ -1,3 +1,4 @@
+import { DeliveryRejected } from './outbox.js';
 import { z } from 'zod';
 import type { Repository } from './ports.js';
 export const compositionSchema = z
@@ -48,18 +49,66 @@ export function composeMessages(
   return pieces.length ? pieces : [text];
 }
 /** Platform hard limits are independent of semantic messages and preserve grapheme clusters. */
-export function platformChunks(text: string, limit: number) {
+export function platformChunks(text: string, limit: number, markdown = false) {
   if (limit < 2) throw Error('Chunk limit too small');
   const result: string[] = [];
   let part = '';
-  for (const { segment } of new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text)) {
-    if (segment.length > limit) throw Error('Unsendable grapheme');
-    if (part.length + segment.length > limit) {
+  const flush = () => {
+    if (part) {
       result.push(part);
       part = '';
     }
-    part += segment;
+  };
+  const atom = (value: string) => {
+    if (value.length > limit)
+      throw new DeliveryRejected('Unsendable protected text', 'protected_text_limit');
+    if (part.length + value.length > limit) flush();
+    part += value;
+  };
+  const plain = (value: string) => {
+    for (const { segment } of new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(value))
+      atom(segment);
+  };
+  const pattern = markdown
+    ? /```[^\n`]*\n[\s\S]*?(?:```|$)|https?:\/\/[^\s<>]+/gu
+    : /https?:\/\/[^\s<>]+/gu;
+  let offset = 0;
+  for (const match of text.matchAll(pattern)) {
+    plain(text.slice(offset, match.index));
+    const token = match[0];
+    offset = match.index + token.length;
+    if (token.startsWith('http')) {
+      if (token.length > limit)
+        throw new DeliveryRejected('URL exceeds platform limit', 'protected_text_limit');
+      atom(token);
+      continue;
+    }
+    if (token.length <= limit) {
+      atom(token);
+      continue;
+    }
+    flush();
+    const first = token.indexOf('\n'),
+      open = token.slice(0, first + 1),
+      body = token.slice(first + 1).replace(/```$/u, ''),
+      capacity = limit - open.length - 4;
+    let content = '';
+    const close = () => {
+      if (content) {
+        result.push(open + content + (content.endsWith('\n') ? '```' : '\n```'));
+        content = '';
+      }
+    };
+    for (const line of body.match(/[^\n]*(?:\n|$)/gu) ?? []) {
+      if (!line) continue;
+      if (line.length > capacity)
+        throw new DeliveryRejected('Code line exceeds platform limit', 'protected_text_limit');
+      if (content.length + line.length > capacity) close();
+      content += line;
+    }
+    close();
   }
-  if (part) result.push(part);
+  plain(text.slice(offset));
+  flush();
   return result;
 }

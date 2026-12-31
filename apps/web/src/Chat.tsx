@@ -32,6 +32,7 @@ const statusText: Record<string, string> = {
   unknown: '전송 여부 미확정',
 };
 const reasons: Record<string, string> = {
+  protected_text_limit: '링크나 코드 한 줄이 플랫폼 메시지 길이를 넘었어요.',
   interrupted_generation: '서비스 재시작으로 중단했어요. 자동으로 다시 보내지 않았어요.',
   scope_changed: '대화 범위나 권한이 변경되어 답변을 취소했어요.',
   billing: '공급자 잔액 또는 결제 설정을 확인해 주세요.',

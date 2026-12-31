@@ -1,6 +1,8 @@
 import type { Engine, Turn } from './engine.js';
 import { eventKey, type IncomingEvent } from './types.js';
 export function failureText(code?: string) {
+  if (code === 'protected_text_limit')
+    return '링크나 코드 한 줄이 이 플랫폼의 메시지 길이를 넘었어. 파일 첨부로 나누거나 더 짧은 답변을 요청해줘.';
   if (code === 'interrupted_generation')
     return '서비스가 재시작되어 이 요청을 중단했어. 자동으로 다시 보내지 않았어.';
   if (code === 'billing')
@@ -21,6 +23,7 @@ export async function sendFailure(
     turn.status !== 'failed' ||
     ![
       'generation_failed',
+      'protected_text_limit',
       'billing',
       'authentication',
       'daily_limit',
