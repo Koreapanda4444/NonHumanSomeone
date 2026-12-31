@@ -16,3 +16,28 @@ export const emotionSchema = z
   .strict();
 export type EmotionVector = z.infer<typeof emotionSchema>;
 export const emotionBaseline = () => emotionSchema.parse({});
+export function emotionDeltas(text: string, intent: string): Partial<EmotionVector> {
+  const delta: Partial<EmotionVector> = {};
+  if (/기쁘|신나|좋아|완성|성공/u.test(text)) delta.joy = 6;
+  if (/슬프|속상|힘들|괴롭/u.test(text)) delta.sadness = 5;
+  if (/깜짝|놀랐|대박/u.test(text)) delta.surprise = 7;
+  if (/민망|당황|부끄/u.test(text)) delta.embarrassment = 5;
+  if (/기대|기다려져|설레/u.test(text)) delta.anticipation = 5;
+  if (/짜증|화나/u.test(text)) delta.irritation = 4;
+  if (/피곤|졸려|지쳤/u.test(text)) delta.fatigue = 4;
+  if (/쉬|차분|괜찮아/u.test(text)) delta.calm = 6;
+  if (intent === 'question') delta.interest = 5;
+  if (intent === 'serious') {
+    delta.tension = 4;
+    delta.calm = (delta.calm ?? 0) + 3;
+  }
+  if (intent === 'ending') {
+    delta.calm = 3;
+    delta.interest = -2;
+  }
+  if (/다른\s*(?:얘기|이야기|주제)|화제\s*전환/u.test(text)) {
+    delta.interest = 2;
+    delta.surprise = 2;
+  }
+  return delta;
+}

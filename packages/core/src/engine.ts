@@ -67,6 +67,7 @@ export interface Turn extends Message {
   autonomous?: boolean;
   pieces?: string[];
   deliveredPieces?: number;
+  stateEventId?: string;
 }
 export class Engine {
   private stopped = false;
@@ -608,6 +609,12 @@ export class Engine {
           rating: 0 as const,
           expiresAt: at + (this.options.ttlDays ?? 30) * 86400000,
           sourceEventId: record.id,
+          stateEventId: (() => {
+            const original = e.regeneratedFrom ? this.findTurn(e.regeneratedFrom) : undefined;
+            return original?.roomId === room.id
+              ? (original.stateEventId ?? original.sourceEventId)
+              : record.id;
+          })(),
           policyVersion: room.policyVersion,
           permissionVersion,
           behavior: decision.behavior,
@@ -652,7 +659,13 @@ export class Engine {
           },
           e.text,
         );
-        const state = new StateService(this.store).read(room, character, at);
+        const state = new StateService(this.store).event(
+          room,
+          character,
+          at,
+          interpreted.text,
+          base.stateEventId,
+        );
         const history = budgetHistory(
           recent(
             this.store.list<Turn>('turns'),
@@ -911,8 +924,7 @@ export class Engine {
           effective.participation.mode === 'CONVERSATION'
         )
           this.conversations.delivered(e, room, character, at, turn.text);
-        if (turn.status === 'sent')
-          new StateService(this.store).delivered(room, character, at, e.text);
+
         if (turn.status === 'sent')
           new SummaryService(this.store).consider({
             actorId: actorFor(this.store, e),

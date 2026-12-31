@@ -44,3 +44,30 @@ test('C104 ten simultaneous emotion dimensions initialize old and new state with
     store.close();
   }
 });
+test('C105 human events change mixed emotions once, topic events differ and inactivity never accumulates negativity', () => {
+  const store = new SqliteRepository(),
+    service = new StateService(store);
+  try {
+    const baseline = service.read(emotionRoom, heesu, 1000),
+      first = service.event(emotionRoom, heesu, 1000, '완성해서 기쁘고 깜짝 놀랐어!', 'one');
+    assert.ok(first.emotions.joy > baseline.emotions.joy);
+    assert.ok(first.emotions.surprise > 0);
+    assert.deepEqual(
+      service.event(emotionRoom, heesu, 1000, '완성해서 기쁘고 깜짝 놀랐어!', 'one'),
+      first,
+    );
+    const serious = service.event(emotionRoom, heesu, 1000, '오늘은 좀 힘들고 당황했어', 'two');
+    assert.ok(serious.emotions.sadness > 0);
+    assert.ok(serious.emotions.embarrassment > 0);
+    assert.ok(serious.emotions.tension > first.emotions.tension);
+    const shifted = service.event(emotionRoom, heesu, 1000, '다른 얘기 하자', 'three');
+    assert.ok(shifted.emotions.interest > serious.emotions.interest);
+    assert.ok(
+      service.read(emotionRoom, heesu, 1000 + 86400000).emotions.sadness <=
+        serious.emotions.sadness,
+    );
+    assert.equal(store.list('settings').filter((r) => r.id.startsWith('state-event:')).length, 3);
+  } finally {
+    store.close();
+  }
+});
