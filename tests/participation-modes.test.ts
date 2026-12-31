@@ -67,3 +67,57 @@ test('C68 five validated modes persist while untouched rooms retain legacy behav
     rmSync(data, { recursive: true, force: true });
   }
 });
+test('C69 thread overrides inherit back to channel and guild without escaping upper stops or crossing accounts', async () => {
+  const store = new SqliteRepository(),
+    engine = new Engine(store, new MockProvider(), { now: () => 1000 }),
+    modes = new ParticipationModes(store);
+  const event = incomingSchema.parse({
+    platform: 'discord',
+    accountId: 'bot',
+    guildId: 'g',
+    roomId: 'g:c',
+    senderId: 'u',
+    eventId: 'seed',
+    occurredAt: 1000,
+    direct: false,
+    text: 'test',
+  });
+  const channel = engine.roomFor(event),
+    thread = engine.roomFor({ ...event, threadId: 't' }),
+    other = engine.roomFor({ ...event, guildId: 'other', roomId: 'other:c' }),
+    otherAccount = engine.roomFor({ ...event, accountId: 'other-bot', threadId: 't' });
+  try {
+    modes.setGuild('g', 'MENTION');
+    assert.deepEqual(modes.resolve(thread), { mode: 'MENTION', source: 'guild' });
+    assert.equal(modes.resolve(other).mode, 'LEGACY');
+    modes.setRoom(channel, 'CONVERSATION');
+    assert.equal(modes.resolve(thread).source, 'parent');
+    assert.equal(modes.resolve(otherAccount).source, 'guild');
+    modes.setRoom(thread, 'ALWAYS');
+    assert.equal(modes.resolve(thread).mode, 'ALWAYS');
+    modes.resetRoom(thread);
+    assert.deepEqual(modes.resolve(thread), { mode: 'CONVERSATION', source: 'parent' });
+    const before = store.get<typeof thread>('rooms', thread.id)!.policyVersion;
+    modes.setRoom(channel, 'OFF');
+    assert.ok(store.get<typeof thread>('rooms', thread.id)!.policyVersion > before);
+    modes.setRoom(thread, 'ALWAYS');
+    assert.deepEqual(modes.resolve(thread), { mode: 'OFF', source: 'parent' });
+    modes.setRoom(channel, 'MENTION');
+    modes.setGuild('g', 'OFF');
+    assert.equal(modes.resolve(thread).source, 'guild');
+    modes.setGuild('g', 'AUTO');
+    store.put('settings', { id: 'discord-guild:g', mode: 'AUTO', disabled: true });
+    assert.equal(modes.resolve(thread).source, 'guild_stop');
+    store.put('settings', { id: 'discord-guild:g', mode: 'AUTO' });
+    store.put('settings', { id: 'platform:discord', enabled: false });
+    assert.equal(modes.resolve(thread).source, 'platform_stop');
+    store.put('settings', { id: 'platform:discord', enabled: true });
+    modes.resetRoom(thread);
+    modes.resetRoom(channel);
+    modes.setGuild('g', undefined);
+    assert.equal(modes.resolve(thread).mode, 'LEGACY');
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});

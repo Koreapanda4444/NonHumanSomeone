@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Repository, Room } from '../../../core/src/ports.js';
 import { CharacterCatalog } from '../../../core/src/characters.js';
 import { permissionChange } from '../../../core/src/links.js';
+import { participationModeSchema } from '../../../core/src/participation-modes.js';
 const schema = z
   .object({
     disabled: z.boolean().optional(),
@@ -9,6 +10,7 @@ const schema = z
     images: z.boolean().optional(),
     characterId: z.string().optional(),
     relation: z.enum(['up', 'same', 'down']).optional(),
+    mode: participationModeSchema.optional(),
   })
   .strict();
 export type GuildSettings = z.infer<typeof schema> & { id: string };
