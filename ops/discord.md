@@ -30,3 +30,9 @@ Without a live test account, report live round trips as unverified.
 
 Stop with SIGTERM, disable DISCORD_ENABLED and reconcile unknown deliveries
 before another start. Re-enable the old bot only after the new consumer has stopped.
+
+Consecutive inputs from the same sender, receiving bot, room, thread and reply
+reference are grouped for 1.5 seconds. A direct mention or bot-reply signal in
+any member of the group is retained. All native message IDs are recorded for
+persistent duplicate suppression; replacing the in-memory buffer does not make
+those messages eligible for another reply.

@@ -27,6 +27,9 @@ export class RoomQueue {
 export class Inbox {
   readonly queue = new RoomQueue();
   constructor(private store: Repository) {}
+  has(event: IncomingEvent) {
+    return Boolean(this.store.get('inbox', eventKey(event)));
+  }
   async receive<T>(
     event: IncomingEvent,
     work: (record: InboxRecord) => Promise<T>,
@@ -34,12 +37,23 @@ export class Inbox {
   ): Promise<T | undefined> {
     const record = this.store.transaction(() => {
       const id = eventKey(event);
-      if (this.store.get('inbox', id)) return;
+      const originals = [...new Set([event.eventId, ...(event.sourceEventIds ?? [])])];
+      if (originals.some((eventId) => this.has({ ...event, eventId }))) return;
       const key = 'sequence:' + roomKey(event);
       const value = this.store.get<{ id: string; value: number }>('settings', key)?.value ?? 0;
       this.store.put('settings', { id: key, value: value + 1 });
       const r: InboxRecord = { id, event, sequence: value + 1, status: 'received' };
       this.store.put('inbox', r);
+      for (const eventId of originals) {
+        if (eventId === event.eventId) continue;
+        this.store.put('inbox', {
+          ...r,
+          id: eventKey({ ...event, eventId }),
+          event: { ...event, eventId, text: '', attachments: [] },
+          status: 'done',
+          aliasOf: id,
+        });
+      }
       accepted?.(r);
       return r;
     });

@@ -31,6 +31,12 @@ export class BurstBuffer {
         this.groups.delete(key);
         const merged = {
           ...g.events[0]!,
+          mentioned: g.events.some((event) => event.mentioned),
+          replyToBot: g.events.some((event) => event.replyToBot),
+          direct: g.events.some((event) => event.direct),
+          sourceEventIds: [
+            ...new Set(g.events.flatMap((event) => event.sourceEventIds ?? [event.eventId])),
+          ],
           text: g.events.map((x) => x.text).join('\n'),
           attachments: g.events.flatMap((x) => x.attachments),
         };

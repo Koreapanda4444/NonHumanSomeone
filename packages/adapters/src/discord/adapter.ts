@@ -91,6 +91,7 @@ export class DiscordAdapter {
     if (this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
     const event = discordEvent(input, this.engine.clock.now());
+    if (this.engine.inbox.has(event)) return;
     if (!event.text) return;
     const command = parseCommand(event.text);
     if (command) return this.command(input, command);

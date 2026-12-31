@@ -4,6 +4,7 @@ export type Platform = z.infer<typeof platformSchema>;
 export const incomingSchema = z
   .object({
     eventId: z.string().min(1).max(200),
+    sourceEventIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     platform: platformSchema,
     accountId: z.string().min(1),
     roomId: z.string().min(1),
