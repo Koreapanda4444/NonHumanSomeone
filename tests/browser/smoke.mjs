@@ -102,6 +102,16 @@ try {
   await page.getByRole('button', { name: '정정 저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('새별숲');
   await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: '가상 캐릭터의 일시적 상태', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: '현재 구간 상태 초기화', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '설정을 반영' })).toBeVisible();
+  const frequency = page.getByLabel(/의미별 메시지 나누기 빈도/);
+  await frequency.selectOption('100');
+  await expect(frequency).toHaveValue('100');
+  await frequency.selectOption('0');
+  await expect(frequency).toHaveValue('0');
   const automatic = page.getByRole('checkbox', {
     name: '이 방에서 나에 대한 자동 참여 허용',
     exact: true,

@@ -67,3 +67,11 @@ active work, and refresh stops at success, cancellation or error. Discord's
 native indicator expires according to the platform when there is no outgoing
 message; the API has no immediate “clear typing” operation. Instagram has no
 configured typing capability and receives no fabricated typing events.
+
+Fictional emotion state combines ten bounded dimensions. Accepted relevant
+human inputs update it once before response generation, including when that
+response is later cancelled. Duplicate input and regeneration reuse the same
+logical event. No absence, unanswered message or login pattern adds negative
+emotion. Differences decay toward baseline with elapsed time and require no
+idle task. Current serious intent overrides optional humor and exaggerated
+reactions. Room owners can inspect and reset the current segment in settings.
