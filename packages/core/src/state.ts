@@ -1,5 +1,11 @@
 import { utteranceIntent } from './utterance-intent.js';
-import { emotionSchema, emotionDeltas, sensitiveDeltas, type EmotionVector } from './emotions.js';
+import {
+  emotionSchema,
+  emotionDeltas,
+  sensitiveDeltas,
+  decayEmotions,
+  type EmotionVector,
+} from './emotions.js';
 import type { Repository, Room } from './ports.js';
 import type { Character } from './characters.js';
 export interface InteractionState {
@@ -19,13 +25,15 @@ export function decay(
   now: number,
   baseline: { calm: number; energy: number; focus: number },
 ) {
+  if (!Number.isFinite(now) || !Number.isFinite(state.updatedAt))
+    throw Error('Invalid state clock');
   const factor = 2 ** (-Math.max(0, now - state.updatedAt) / 3600000);
   return {
     ...state,
     calm: baseline.calm + (state.calm - baseline.calm) * factor,
     energy: baseline.energy + (state.energy - baseline.energy) * factor,
     focus: baseline.focus + (state.focus - baseline.focus) * factor,
-    updatedAt: now,
+    updatedAt: Math.max(now, state.updatedAt),
   };
 }
 export class StateService {
@@ -43,7 +51,11 @@ export class StateService {
         now,
         baseline,
       ),
-      emotions: emotionSchema.parse(existing?.emotions ?? {}),
+      emotions: decayEmotions(
+        emotionSchema.parse(existing?.emotions ?? {}),
+        existing?.updatedAt ?? now,
+        now,
+      ),
     };
   }
   event(room: Room, character: Character, now: number, text: string, logicalEventId: string) {
@@ -82,7 +94,7 @@ export class StateService {
       energy: bound(current.energy + (upbeat ? 8 : quiet ? -6 : 0)),
       calm: bound(current.calm + (quiet ? 8 : upbeat ? -4 : 0)),
       focus: bound(current.focus + 2),
-      lastInteractionAt: now,
+      lastInteractionAt: Math.max(now, current.lastInteractionAt ?? now),
     };
     this.store.put('interaction_states', next);
     return next;

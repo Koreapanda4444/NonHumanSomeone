@@ -65,3 +65,15 @@ export function sensitiveDeltas(
       result[key] = (result[key]! * 30) / total;
   return result;
 }
+export function decayEmotions(vector: EmotionVector, updatedAt: number, now: number) {
+  if (!Number.isFinite(now) || !Number.isFinite(updatedAt)) throw Error('Invalid state clock');
+  const baseline = emotionBaseline(),
+    factor = 2 ** (-Math.max(0, now - updatedAt) / 3600000),
+    result = { ...vector };
+  for (const key of Object.keys(result) as (keyof EmotionVector)[])
+    result[key] = Math.max(
+      0,
+      Math.min(100, baseline[key] + (vector[key] - baseline[key]) * factor),
+    );
+  return result;
+}
