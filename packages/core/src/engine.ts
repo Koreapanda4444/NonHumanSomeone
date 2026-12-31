@@ -484,8 +484,14 @@ export class Engine {
         this.temporary.set(existing.id, engine);
       }
       for (const table of ['settings', 'characters', 'character_revisions', 'members'] as const) {
-        for (const row of engine.store.list(table)) engine.store.remove(table, row.id);
-        for (const row of this.store.list(table)) engine.store.put(table, row);
+        const runtime = (id: string) =>
+          /^(?:sequence:|state-event:|last-participation:|autonomy-reservation:|autonomy-classifier-call:|participation-decision:)/u.test(
+            id,
+          );
+        for (const row of engine.store.list(table))
+          if (table !== 'settings' || !runtime(row.id)) engine.store.remove(table, row.id);
+        for (const row of this.store.list(table))
+          if (table !== 'settings' || !runtime(row.id)) engine.store.put(table, row);
       }
       engine.store.put('rooms', existing);
       return engine.receive(e, send, parentSignal);
