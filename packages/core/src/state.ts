@@ -1,7 +1,9 @@
+import { emotionSchema, type EmotionVector } from './emotions.js';
 import type { Repository, Room } from './ports.js';
 import type { Character } from './characters.js';
 export interface InteractionState {
   id: string;
+  emotions?: EmotionVector;
   calm: number;
   energy: number;
   focus: number;
@@ -29,15 +31,19 @@ export class StateService {
   constructor(private store: Repository) {}
   read(room: Room, character: Character, now: number) {
     const baseline = { calm: 50, energy: character.traits.energy, focus: 50 };
-    return decay(
-      this.store.get<InteractionState>('interaction_states', stateKey(room)) ?? {
-        id: stateKey(room),
-        ...baseline,
-        updatedAt: now,
-      },
-      now,
-      baseline,
-    );
+    const existing = this.store.get<InteractionState>('interaction_states', stateKey(room));
+    return {
+      ...decay(
+        this.store.get<InteractionState>('interaction_states', stateKey(room)) ?? {
+          id: stateKey(room),
+          ...baseline,
+          updatedAt: now,
+        },
+        now,
+        baseline,
+      ),
+      emotions: emotionSchema.parse(existing?.emotions ?? {}),
+    };
   }
   delivered(room: Room, character: Character, now: number, text: string) {
     const current = this.read(room, character, now);
