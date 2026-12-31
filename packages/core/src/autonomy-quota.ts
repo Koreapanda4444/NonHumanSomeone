@@ -69,7 +69,7 @@ export class AutonomyQuota {
       if (row.id.startsWith(prefix) && row.status === 'reserved')
         this.store.put('settings', { ...row, status: 'unknown' });
   }
-  reserve(event: IncomingEvent, room: Room, now: number, kind: 'text' | 'reaction') {
+  reserve(event: IncomingEvent, room: Room, now: number, kind: 'text' | 'reaction', commit = true) {
     return this.store.transaction(() => {
       const sourceEventId = eventKey(event),
         id = prefix + sourceEventId;
@@ -127,18 +127,19 @@ export class AutonomyQuota {
         return { allowed: false as const, reasonCode: 'autonomy_consecutive_limit' };
       if (kind === 'text' && lastText && now - lastText.at < limits.minIntervalMs)
         return { allowed: false as const, reasonCode: 'autonomy_min_interval' };
-      this.store.put<Reservation>('settings', {
-        id,
-        sourceEventId,
-        roomId: room.id,
-        guildKey,
-        actorId,
-        streak,
-        at: now,
-        humanSequence: source.sequence,
-        kind,
-        status: 'reserved',
-      });
+      if (commit)
+        this.store.put<Reservation>('settings', {
+          id,
+          sourceEventId,
+          roomId: room.id,
+          guildKey,
+          actorId,
+          streak,
+          at: now,
+          humanSequence: source.sequence,
+          kind,
+          status: 'reserved',
+        });
       return { allowed: true as const, id };
     });
   }

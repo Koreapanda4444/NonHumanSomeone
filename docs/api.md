@@ -96,3 +96,12 @@ Personal participation controls: authenticated room members can GET or PATCH
 scope?: "room"|"guild"|"global"}`; omission removes that override. The actor is
 always the session user. GET returns effective consent and that user's overrides,
 never another person's preferences. A missing guild scope is rejected.
+
+Owner-only `GET /api/v1/admin/participation/classifier` and `PUT` on the same
+path manage `{enabled, hourlyCalls, timeoutMs}`. Defaults are false, 10/hour,
+1500 ms; timeout is bounded to 10–5000 ms. Only ambiguous local AUTO decisions
+can call the configured text provider for strict JSON classification (80 tokens,
+one attempt, no repair). Hourly reservations are independent of reply budgets;
+failed/late calls remain counted. Exhaustion, malformed output and timeout choose
+silence. No classifiers are called for names, unrelated conversations or direct
+requests. These endpoints use normal owner authentication and CSRF protection.

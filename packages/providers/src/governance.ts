@@ -30,7 +30,7 @@ export class GovernedProvider implements TextProvider {
   async generate(input: ModelInput): Promise<ModelOutput> {
     let repair = false;
     let request = input;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < (input.purpose === 'classification' ? 1 : 3); attempt++) {
       input.signal?.throwIfAborted();
       const at = this.clock.now();
       const start = new Date(at).setUTCHours(0, 0, 0, 0);
@@ -54,6 +54,7 @@ export class GovernedProvider implements TextProvider {
       try {
         const result = await this.provider.generate(request);
         this.store.put('usage', { ...usage, tokens: result.tokens, status: 'success' });
+        if (input.purpose === 'classification') return result;
         if (!result.text.trim() || result.incomplete || incomplete(result.text)) {
           if (repair || attempt === 2) throw new ProviderError('invalid_response');
           repair = true;
@@ -75,6 +76,7 @@ export class GovernedProvider implements TextProvider {
         const code =
           e instanceof ProviderError ? e.code : e instanceof TypeError ? 'transient' : 'failed';
         this.store.put('usage', { ...usage, status: 'failed', category: code });
+        if (input.purpose === 'classification') throw e;
         if (!['transient', 'rate_limit'].includes(code) || attempt === 2) throw e;
         await this.wait(Math.min(2000, 200 * 2 ** attempt));
       }

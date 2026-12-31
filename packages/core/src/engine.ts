@@ -4,7 +4,7 @@ import { ConversationSessions } from './conversation-sessions.js';
 import { ParticipationPreferences } from './participation-preferences.js';
 import type { AutonomyPort } from './autonomy.js';
 import { participationContext } from './autonomy.js';
-import { LocalAutonomy } from './local-autonomy.js';
+import { ModelAssistedAutonomy } from './model-autonomy.js';
 import { withResponseBehavior, type ResponseBehavior } from './response-behavior.js';
 import { AutonomyQuota } from './autonomy-quota.js';
 import {
@@ -97,7 +97,7 @@ export class Engine {
     this.inbox = new Inbox(store);
     this.outbox = new Outbox(store);
     this.conversations = new ConversationSessions(store);
-    this.autonomy = options.autonomy ?? new LocalAutonomy();
+    this.autonomy = options.autonomy ?? new ModelAssistedAutonomy(store, provider, clock);
     this.autonomyQuota = new AutonomyQuota(store);
     this.autonomyQuota.recover();
     this.conversations.clearAll();

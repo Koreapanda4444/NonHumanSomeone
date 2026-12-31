@@ -1,3 +1,7 @@
+import {
+  classifierConfigSchema,
+  ModelAssistedAutonomy,
+} from '../../../packages/core/src/model-autonomy.js';
 import { effectiveSettings } from '../../../packages/core/src/effective-settings.js';
 import { CharacterCatalog } from '../../../packages/core/src/characters.js';
 import type { Room } from '../../../packages/core/src/ports.js';
@@ -13,6 +17,15 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/participation/classifier', owner, (_req, res) =>
+    res.json(new ModelAssistedAutonomy(store, engine.provider, engine.clock).config()),
+  );
+  app.put('/api/v1/admin/participation/classifier', owner, (req, res) => {
+    const value = classifierConfigSchema.parse(req.body);
+    store.put('settings', { id: 'autonomy-classifier', value });
+    permissionChange(store);
+    res.json(value);
+  });
   app.get('/api/v1/admin/status', owner, (req, res) =>
     res.json({
       effectiveRooms: store.list<Room>('rooms').map((room) => {

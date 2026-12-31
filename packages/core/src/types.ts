@@ -84,6 +84,7 @@ export const eventKey = (e: IncomingEvent) => JSON.stringify([e.platform, e.acco
 export const roomKey = (e: IncomingEvent) =>
   JSON.stringify([e.platform, e.accountId, e.roomId, e.threadId ?? '']);
 export interface ModelInput {
+  purpose?: 'classification';
   system: string;
   messages: { role: 'user' | 'assistant'; content: string; senderId?: string }[];
   maxTokens: number;
