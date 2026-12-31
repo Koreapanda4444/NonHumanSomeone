@@ -1,3 +1,4 @@
+import { incompleteKorean } from '../../core/src/sentence-quality.js';
 import { randomUUID } from 'node:crypto';
 import type { Repository } from '../../core/src/ports.js';
 import type { TextProvider, ModelInput, ModelOutput, Clock } from '../../core/src/types.js';
@@ -11,8 +12,7 @@ export interface Usage {
   status: 'reserved' | 'success' | 'failed';
   category?: string;
 }
-export const incomplete = (text: string) =>
-  /(?:[,;:]|(?:는데|해서|그러니까|싶고)|(?:\s|^)(?:나|너무|진짜))$/.test(text.trim());
+export const incomplete = incompleteKorean;
 export class GovernedProvider implements TextProvider {
   readonly name: string;
   get modelId() {
@@ -65,7 +65,7 @@ export class GovernedProvider implements TextProvider {
               {
                 role: 'user',
                 content:
-                  'Write one complete nonempty reply to the last user message. Replace the incomplete answer; return only the final answer.',
+                  'Write one complete nonempty reply to the last user message. Replace the incomplete answer; finish Korean particles and clause endings. Intentional complete short acknowledgements such as ㅇㅇ or ㅋㅋ are valid. Return only the final answer.',
               },
             ],
           };
