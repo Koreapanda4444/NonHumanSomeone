@@ -103,7 +103,7 @@ export class DiscordCommands {
         room,
         new CharacterCatalog(store).revision(room.characterId, room.revision),
       );
-      return `provider: ${this.engine.provider.name}\ncharacter: ${effective.characterId}\nrevision: ${effective.revision}\nreply style: ${effective.style.length}\npersona age relation: ${effective.style.relation}\nresponses enabled: ${effective.enabled}\nimages: ${effective.images.enabled} (global=${effective.images.global}, guild=${effective.images.guild}, room=${effective.images.room}, configured=${effective.images.configured})\nmemory ttl days: ${this.engine.options.ttlDays ?? 30}\nmessages: ${this.engine.turns(room.id).filter((t) => !t.deleted && t.segment === room.segment).length}`;
+      return `provider: ${this.engine.provider.name}\ncharacter: ${effective.characterId}\nrevision: ${effective.revision}\nreply style: ${effective.style.length}\npersona age relation: ${effective.style.relation}\nparticipation mode: ${effective.participation.mode} (${effective.participation.source})\nresponses enabled: ${effective.enabled}\nimages: ${effective.images.enabled} (global=${effective.images.global}, guild=${effective.images.guild}, room=${effective.images.room}, configured=${effective.images.configured})\nmemory ttl days: ${this.engine.options.ttlDays ?? 30}\nmessages: ${this.engine.turns(room.id).filter((t) => !t.deleted && t.segment === room.segment).length}`;
     }
     if (command.name === 'link') {
       if (input.guildId) return '계정 연결은 본인 DM에서만 확인할 수 있어.';

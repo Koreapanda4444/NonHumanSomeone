@@ -1,4 +1,5 @@
 import { effectiveSettings } from './effective-settings.js';
+import { ParticipationModes } from './participation-modes.js';
 import {
   eventKey,
   roomKey,
@@ -140,6 +141,7 @@ export class Engine {
       !this.stopped &&
       (!this.options.scopeCheck || this.options.scopeCheck(turn)) &&
       room &&
+      new ParticipationModes(this.store).resolve(room).mode !== 'OFF' &&
       room.policyVersion === (turn.policyVersion ?? room.policyVersion) &&
       (this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
         0) === (turn.permissionVersion ?? 0) &&
@@ -356,6 +358,7 @@ export class Engine {
           e,
           {
             enabled: effective.enabled,
+            mode: effective.participation.mode,
             participation: behavior?.participation ?? false,
             initiative: character.traits.initiative,
             relevant: e.replyToBot || followup,

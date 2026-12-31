@@ -32,6 +32,7 @@ export class BurstBuffer {
         const merged = {
           ...g.events[0]!,
           mentioned: g.events.some((event) => event.mentioned),
+          mentionTargets: [...new Set(g.events.flatMap((event) => event.mentionTargets ?? []))],
           replyToBot: g.events.some((event) => event.replyToBot),
           direct: g.events.some((event) => event.direct),
           sourceEventIds: [

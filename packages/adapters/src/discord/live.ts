@@ -117,6 +117,8 @@ export async function connectDiscord(
           threadId: m.channel.isThread() ? m.channelId : undefined,
           text: m.content,
           mentioned: m.mentions.users.has(client.user.id),
+          mentionTargets: [...m.mentions.users.keys()],
+          replyAuthorId: reference?.author.id,
           replyTo: m.reference?.messageId,
           replyToBot: reference?.author.id === client.user.id,
           roles: m.member?.roles.cache.map((r) => r.id),

@@ -60,3 +60,13 @@ an explicit operator action.
 A thread falls back to its parent channel, then the server. Upper OFF, server
 pause, platform pause and allowlists cannot be bypassed by a lower override.
 Existing rooms without a mode remain LEGACY until explicitly changed.
+
+OFF suppresses ordinary replies and reactions while authorized management
+commands remain available. MENTION accepts structured mentions of the receiving
+bot and replies whose referenced author is that bot. Display names, aliases,
+quoted names and mentions of another bot are not direct-call signals. Explicit
+image confirmations are scoped continuations of a delivered proposal.
+
+The adapter reads SDK mention IDs and fetched reply-author IDs. References:
+[Discord message object](https://docs.discord.com/developers/resources/message)
+and [discord.js MessageMentions](https://discord.js.org/docs/packages/discord.js/main/MessageMentions%3AClass).

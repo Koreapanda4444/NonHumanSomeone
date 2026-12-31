@@ -22,6 +22,8 @@ export const incomingSchema = z
     otherTarget: z.boolean().default(false),
     direct: z.boolean().default(true),
     mentioned: z.boolean().default(false),
+    mentionTargets: z.array(z.string()).max(100).optional(),
+    replyAuthorId: z.string().optional(),
     bot: z.boolean().default(false),
   })
   .strict();

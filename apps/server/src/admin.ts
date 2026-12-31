@@ -26,6 +26,8 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
           name: isMember(store, room.id, req.user!.id) ? room.name : '비공개 대화',
           platform: room.platform,
           characterId: effective.characterId,
+          mode: effective.participation.mode,
+          modeSource: effective.participation.source,
           length: effective.style.length,
           relation: effective.style.relation,
           enabled: effective.enabled,

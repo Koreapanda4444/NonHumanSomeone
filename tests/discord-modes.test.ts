@@ -64,3 +64,61 @@ test('C70 text and slash mode commands share scoped authorization persistence an
     store.close();
   }
 });
+test('C71 MENTION responds only to receiving-bot mentions or bot replies; OFF preserves authorized recovery', async () => {
+  const { DiscordAdapter } = await import('../packages/adapters/src/discord/adapter.js');
+  const store = new SqliteRepository(),
+    provider = new MockProvider(),
+    engine = new Engine(store, provider, { now: () => 1000 });
+  const policy = {
+    guilds: new Set(['g']),
+    channels: new Set(['c']),
+    dmUsers: new Set<string>(),
+    admins: new Set(['admin']),
+    adminRoles: new Set<string>(),
+  };
+  const adapter = new DiscordAdapter(engine, policy, 0),
+    modes = new ParticipationModes(store);
+  const base: DiscordInput = {
+    id: 'seed',
+    accountId: 'bot',
+    senderId: 'u',
+    bot: false,
+    guildId: 'g',
+    channelId: 'c',
+    text: 'plain',
+    mentioned: false,
+    mentionTargets: [],
+    send: async () => 'remote',
+  };
+  const room = engine.roomFor(discordEvent(base, 1000));
+  modes.setRoom(room, 'MENTION');
+  let id = 0;
+  const send = (text: string, patch: Partial<DiscordInput> = {}) =>
+    adapter.handle({ ...base, id: String(++id), text, ...patch });
+  try {
+    for (const text of ['희수야', '희수', '희수라는 사람', '인용: 희수야', '<@other> 질문'])
+      await send(text, { mentionTargets: text.includes('other') ? ['other'] : [] });
+    assert.equal(provider.calls, 0);
+    await send('봇 질문', { mentionTargets: ['bot'], mentioned: false });
+    assert.equal(provider.calls, 1);
+    await send('이어서 질문', { replyTo: 'bot-message', replyAuthorId: 'bot' });
+    assert.equal(provider.calls, 2);
+    await send('사람에게 질문', {
+      replyTo: 'human-message',
+      replyAuthorId: 'human',
+      replyToBot: true,
+    });
+    assert.equal(provider.calls, 2);
+    modes.setRoom(room, 'OFF');
+    await send('실제 멘션', { mentionTargets: ['bot'] });
+    assert.equal(provider.calls, 2);
+    const result = await send('!mode MENTION', { senderId: 'admin' });
+    assert.match(String(result), /MENTION/);
+    await send('다시 질문', { mentionTargets: ['bot'] });
+    assert.equal(provider.calls, 3);
+  } finally {
+    adapter.stop();
+    await engine.shutdown();
+    store.close();
+  }
+});

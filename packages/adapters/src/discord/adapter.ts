@@ -26,6 +26,8 @@ export interface DiscordInput {
   threadId?: string;
   text: string;
   mentioned: boolean;
+  mentionTargets?: string[];
+  replyAuthorId?: string;
   replyTo?: string;
   replyToBot?: boolean;
   roles?: string[];
@@ -58,11 +60,20 @@ export function discordEvent(input: DiscordInput, at: number): IncomingEvent {
     text: input.text.replace(new RegExp(`<@!?${input.accountId}>`, 'g'), '').trim(),
     occurredAt: at,
     direct: !input.guildId,
-    mentioned: input.mentioned,
+    mentioned: input.mentionTargets
+      ? input.mentionTargets.includes(input.accountId)
+      : input.mentioned,
+    mentionTargets: input.mentionTargets,
+    replyAuthorId: input.replyAuthorId,
     bot: input.bot,
     replyTo: input.replyTo,
-    replyToBot: input.replyToBot ?? false,
-    otherTarget: Boolean(input.replyTo && !input.replyToBot),
+    replyToBot: input.replyAuthorId
+      ? input.replyAuthorId === input.accountId
+      : (input.replyToBot ?? false),
+    otherTarget: Boolean(
+      input.replyTo &&
+      (input.replyAuthorId ? input.replyAuthorId !== input.accountId : !input.replyToBot),
+    ),
     kind: input.text.trim().startsWith('!') ? 'command' : 'message',
   });
 }

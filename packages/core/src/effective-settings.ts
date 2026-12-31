@@ -1,6 +1,7 @@
 import type { Repository, Room } from './ports.js';
 import type { Character } from './characters.js';
 import { composeStyle, type Style } from './style.js';
+import { ParticipationModes } from './participation-modes.js';
 export function effectiveImages(
   store: Repository,
   room: Room,
@@ -26,6 +27,7 @@ export function effectiveImages(
 }
 /** One precedence calculation shared by generation, commands and operator diagnostics. */
 export function effectiveSettings(store: Repository, room: Room, character: Character) {
+  const participation = new ParticipationModes(store).resolve(room);
   const guild = room.guildId
     ? store.get<{
         id: string;
@@ -41,7 +43,9 @@ export function effectiveSettings(store: Repository, room: Room, character: Char
   return {
     characterId: character.id,
     revision: room.revision,
+    participation,
     enabled:
+      participation.mode !== 'OFF' &&
       !guild?.disabled &&
       behavior?.enabled !== false &&
       store.get<{ id: string; enabled: boolean }>('settings', 'platform:' + room.platform)

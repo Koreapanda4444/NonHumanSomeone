@@ -1,5 +1,6 @@
 import type { IncomingEvent, Decision } from './types.js';
 import type { Turn } from './engine.js';
+import type { ParticipationMode } from './participation-modes.js';
 /** Narrow continuation evidence; names and mere temporal proximity are never signals. */
 export function relatedFollowup(event: IncomingEvent, turns: Turn[], actorId: string, now: number) {
   if (event.otherTarget || event.bot || event.direct || event.mentioned || event.replyToBot)
@@ -27,11 +28,16 @@ export interface Participation {
   lastSpeakerWasBot?: boolean;
   imageConfirmation?: boolean;
   followup?: boolean;
+  mode?: ParticipationMode | 'LEGACY';
 }
 export function decide(e: IncomingEvent, p: Participation, now: number): Decision {
   if (e.bot) return { action: 'ignore', reasonCode: 'bot_loop' };
   if (!p.enabled) return { action: 'ignore', reasonCode: 'paused' };
   if (e.kind === 'command') return { action: 'command', reasonCode: 'explicit_command' };
+  if (p.mode === 'OFF') return { action: 'ignore', reasonCode: 'mode_off' };
+  const addressed = e.mentioned || e.replyToBot || p.imageConfirmation;
+  if (['MENTION', 'CONVERSATION', 'AUTO'].includes(p.mode ?? '') && !addressed)
+    return { action: 'ignore', reasonCode: 'direct_call_required' };
   const direct = e.direct || e.mentioned || e.replyToBot || p.imageConfirmation;
   const continuation = p.participation && p.followup && !e.otherTarget;
   if (

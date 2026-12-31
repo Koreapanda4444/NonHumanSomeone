@@ -10,6 +10,8 @@ interface Status {
     name: string;
     platform: string;
     characterId: string;
+    mode: string;
+    modeSource: string;
     length: string;
     relation: string;
     enabled: boolean;
@@ -144,6 +146,9 @@ export function OperationsPage() {
             <strong>{room.name}</strong>
             <p>
               {room.platform} · {room.characterId} · 길이 {room.length} · 관계 {room.relation}
+            </p>
+            <p>
+              모드 {room.mode} · 적용 출처 {room.modeSource}
             </p>
             <p>
               응답 {room.enabled ? '사용' : '중지'} · 이미지 {room.images ? '사용' : '꺼짐'}
