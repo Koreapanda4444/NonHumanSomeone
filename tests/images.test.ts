@@ -43,7 +43,7 @@ test('C51 image intent ambiguity unsupported delivery and disabled settings neve
   await controller.handle(input);
   assert.equal(calls, 0);
   s.put('settings', { id: 'images-enabled', value: true });
-  assert.ok((await controller.handle({ ...input, text: '사진이 좋아' }))?.confirmation);
+  assert.ok((await controller.handle({ ...input, text: '사진 한 장' }))?.confirmation);
   await controller.handle({ ...input, platform: 'instagram', deliverySupported: false });
   assert.equal(calls, 0);
   assert.equal((await controller.handle(input))?.attachmentIds?.[0], 'media');
@@ -68,4 +68,23 @@ test('C51 image adapters use independent OpenAI and Gemini endpoint payloads and
     });
   });
   assert.equal((await b.generate('scene')).bytes.length, 8);
+});
+test('C62 character portrait requests and explicit generation differ from ordinary image mentions', () => {
+  for (const text of ['너 얼굴 보여줘', '셀카 하나 줘', '네 모습 보여줘']) {
+    const intent = imageIntent(text);
+    assert.equal(intent.kind, 'generate', text);
+    assert.equal(intent.subject, 'character');
+    assert.match(intent.prompt, /clearly fictional/i);
+  }
+  for (const text of ['고양이 그림 그려줘', '우주 이미지를 생성해줘', 'draw a garden'])
+    assert.equal(imageIntent(text).kind, 'generate', text);
+  for (const text of [
+    '오늘 사진 수업 들었어',
+    '사진이 좋아',
+    '어제 그림 구경했어',
+    '너 얼굴이 생각나',
+  ])
+    assert.equal(imageIntent(text).kind, 'none', text);
+  for (const text of ['고양이 사진 한 장', '이미지 가능해?', '사진?'])
+    assert.equal(imageIntent(text).kind, 'confirm', text);
 });

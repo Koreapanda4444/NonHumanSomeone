@@ -8,23 +8,37 @@ export interface ImageProvider {
 export interface ImageIntent {
   kind: 'none' | 'confirm' | 'generate' | 'alternative';
   prompt: string;
+  subject?: 'character' | 'scene';
 }
 export function imageIntent(text: string): ImageIntent {
-  const noun = /(그림|이미지|사진|셀카|image|picture|photo)/iu.test(text),
-    verb = /(그려|그려줘|만들어|생성해|보여줘|보내줘|generate|draw|create|send|show)/iu.test(text);
-  if (noun && /(자해|유혈|상처|gore|self.harm)/iu.test(text))
+  const noun = /(그림|이미지|사진|셀카|image|picture|photo|selfie)/iu.test(text);
+  const portrait = /(?:너|네|니|your).*(?:얼굴|모습|외모|셀카|사진|face)|셀카|selfie/iu.test(text);
+  const explicit =
+    /(?:그려(?:줘)?|만들어(?:줘)?|생성해(?:줘)?|보여줘|보내줘|(?:하나|한\s*장).*줘|generate|draw|create|send|show)/iu.test(
+      text,
+    );
+  const ambiguous =
+    (noun || portrait) &&
+    /(?:가능해|만들\s*수|한\s*장|하나|좀|어때\s*\?|^\s*(?:사진|그림|이미지)\s*[?？]?\s*$)/iu.test(
+      text,
+    );
+  if (!(noun || portrait || /그려|draw/iu.test(text)) || (!explicit && !ambiguous))
+    return { kind: 'none', prompt: '' };
+  if (/(자해|유혈|상처|gore|self.harm)/iu.test(text))
     return {
       kind: 'alternative',
       prompt:
         'A peaceful fictional night landscape with soft lights. No injuries, blood, weapons, sexual content or harm.',
     };
-  if (!noun && !/(그려줘|draw)/iu.test(text)) return { kind: 'none', prompt: '' };
-  const portrait = /(너|네|니|your).*(얼굴|셀카|사진|face|selfie)/iu.test(text);
   const prompt =
     (portrait
       ? 'A clearly fictional, nonsexual character portrait. '
       : 'A safe fictional scene. ') + text;
-  return { kind: verb ? 'generate' : 'confirm', prompt };
+  return {
+    kind: explicit ? 'generate' : 'confirm',
+    prompt,
+    subject: portrait ? 'character' : 'scene',
+  };
 }
 export interface ImageResult {
   text: string;
