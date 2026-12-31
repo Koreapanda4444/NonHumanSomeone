@@ -190,7 +190,13 @@ export class Engine {
   }
   private accepted(record: InboxRecord) {
     const event = record.event;
-    if (event.bot || event.kind === 'command') return;
+    if (
+      event.bot ||
+      event.kind === 'command' ||
+      event.kind === 'system' ||
+      event.kind === 'reaction'
+    )
+      return;
     const room = this.roomFor(event);
     if (
       !isMember(this.store, room.id, actorFor(this.store, event)) &&
@@ -315,7 +321,7 @@ export class Engine {
           return undefined;
         }
         const room = this.roomFor(e);
-        if (e.bot) return undefined;
+        if (e.bot || e.kind === 'system' || e.kind === 'reaction') return undefined;
         if (!isMember(this.store, room.id, actorFor(this.store, e))) {
           if (e.platform === 'web' || room.kind === 'personal') throw Error('Forbidden room');
           this.store.put('members', {

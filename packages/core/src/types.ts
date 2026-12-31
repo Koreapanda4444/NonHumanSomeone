@@ -15,7 +15,7 @@ export const incomingSchema = z
     occurredAt: z.number().finite(),
     imageConfirmed: z.boolean().default(false),
     regeneratedFrom: z.string().optional(),
-    kind: z.enum(['message', 'command', 'reaction', 'audio']).default('message'),
+    kind: z.enum(['message', 'command', 'reaction', 'audio', 'system']).default('message'),
     text: z.string().max(20000).default(''),
     attachments: z.array(z.object({ id: z.string(), mime: z.string() })).default([]),
     replyToBot: z.boolean().default(false),

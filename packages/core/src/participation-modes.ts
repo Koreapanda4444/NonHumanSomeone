@@ -13,6 +13,11 @@ export const participationSettingSchema = z
 export const participationSettingId = (roomId: string) => 'participation-mode:' + roomId;
 export class ParticipationModes {
   constructor(readonly store: Repository) {}
+  initializeNewRoom(room: Room, mode: ParticipationMode) {
+    const id = 'participation-default:' + room.id;
+    if (!this.store.get('settings', id))
+      this.store.put('settings', { id, ...participationSettingSchema.parse({ mode }) });
+  }
   read(room: Room) {
     return this.stored(room.id);
   }
@@ -156,12 +161,18 @@ export class ParticipationModes {
       )
     )
       return { mode: 'OFF', source: 'room_stop' };
+    const initial = this.store.get<{ id: string; mode: ParticipationMode }>(
+      'settings',
+      'participation-default:' + room.id,
+    );
     return current
       ? { mode: current.mode, source: 'room' }
       : parent
         ? { mode: parent.mode, source: 'parent' }
         : guildMode
           ? { mode: guildMode, source: 'guild' }
-          : { mode: 'LEGACY', source: 'legacy' };
+          : initial
+            ? { mode: participationModeSchema.parse(initial.mode), source: 'new_room_default' }
+            : { mode: 'LEGACY', source: 'legacy' };
   }
 }

@@ -33,9 +33,15 @@ export interface Participation {
 }
 export function decide(e: IncomingEvent, p: Participation, now: number): Decision {
   if (e.bot) return { action: 'ignore', reasonCode: 'bot_loop' };
+  if (e.kind === 'system' || e.kind === 'reaction')
+    return { action: 'ignore', reasonCode: 'non_message_event' };
+  if (e.platform !== 'web' && e.senderId === e.accountId)
+    return { action: 'ignore', reasonCode: 'self_event' };
   if (!p.enabled) return { action: 'ignore', reasonCode: 'paused' };
   if (e.kind === 'command') return { action: 'command', reasonCode: 'explicit_command' };
   if (p.mode === 'OFF') return { action: 'ignore', reasonCode: 'mode_off' };
+  if (p.mode === 'ALWAYS' && !e.text.trim() && !e.attachments.length)
+    return { action: 'ignore', reasonCode: 'empty_input' };
   const addressed = e.mentioned || e.replyToBot || p.imageConfirmation;
   if (
     ['MENTION', 'CONVERSATION', 'AUTO'].includes(p.mode ?? '') &&
@@ -44,12 +50,14 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
   )
     return { action: 'ignore', reasonCode: 'direct_call_required' };
   const direct = e.direct || e.mentioned || e.replyToBot || p.imageConfirmation;
+  const always = p.mode === 'ALWAYS';
   const continuation =
     p.mode === 'CONVERSATION'
       ? p.conversationContinuation
       : p.participation && p.followup && !e.otherTarget;
   if (
     !direct &&
+    !always &&
     !continuation &&
     (e.otherTarget ||
       !p.participation ||
@@ -63,6 +71,12 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
     return { action: 'react', reasonCode: 'acknowledgement' };
   return {
     action: 'reply',
-    reasonCode: direct ? 'direct' : continuation ? 'conversation_followup' : 'relevant_followup',
+    reasonCode: always
+      ? 'mode_always'
+      : direct
+        ? 'direct'
+        : continuation
+          ? 'conversation_followup'
+          : 'relevant_followup',
   };
 }

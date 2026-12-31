@@ -100,7 +100,7 @@ export async function connectDiscord(
   client.on(
     Events.MessageCreate,
     trackHandler(async (m: Message) => {
-      if (!client.user || m.author.bot) return;
+      if (!client.user || m.author.bot || m.system || m.author.system) return;
       try {
         const reference =
           m.reference?.messageId && m.reference.channelId === m.channelId
@@ -111,6 +111,7 @@ export async function connectDiscord(
           accountId: client.user.id,
           senderId: m.author.id,
           bot: m.author.bot,
+          system: m.system || m.author.system,
           guildId: m.guildId ?? undefined,
           channelId: m.channelId,
           parentChannelId: m.channel.isThread() ? (m.channel.parentId ?? undefined) : undefined,

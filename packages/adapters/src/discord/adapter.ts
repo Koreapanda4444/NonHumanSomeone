@@ -7,6 +7,8 @@ import { DiscordCommands, parseCommand, type Command } from './commands.js';
 import type { Engine } from '../../../core/src/engine.js';
 import { incomingSchema, type IncomingEvent } from '../../../core/src/types.js';
 import { BurstBuffer } from '../../../core/src/bursts.js';
+import { ParticipationModes } from '../../../core/src/participation-modes.js';
+import { roomKey } from '../../../core/src/types.js';
 export interface DiscordPolicy {
   guilds: Set<string>;
   channels: Set<string>;
@@ -20,6 +22,7 @@ export interface DiscordInput {
   accountId: string;
   senderId: string;
   bot: boolean;
+  system?: boolean;
   guildId?: string;
   channelId: string;
   parentChannelId?: string;
@@ -40,6 +43,8 @@ export interface DiscordInput {
 export function allowed(input: DiscordInput, policy: DiscordPolicy) {
   return (
     !input.bot &&
+    !input.system &&
+    input.senderId !== input.accountId &&
     (input.guildId
       ? policy.guilds.has(input.guildId) &&
         policy.channels.has(input.parentChannelId ?? input.channelId)
@@ -74,7 +79,7 @@ export function discordEvent(input: DiscordInput, at: number): IncomingEvent {
       input.replyTo &&
       (input.replyAuthorId ? input.replyAuthorId !== input.accountId : !input.replyToBot),
     ),
-    kind: input.text.trim().startsWith('!') ? 'command' : 'message',
+    kind: input.system ? 'system' : input.text.trim().startsWith('!') ? 'command' : 'message',
   });
 }
 export class DiscordAdapter {
@@ -88,9 +93,20 @@ export class DiscordAdapter {
   ) {
     this.bursts = new BurstBuffer(delay);
   }
+  private prepareRoom(event: IncomingEvent) {
+    const existed = this.engine.store.get('rooms', roomKey(event));
+    const room = new DiscordSettings(this.engine.store).apply(this.engine.roomFor(event));
+    if (!existed)
+      new ParticipationModes(this.engine.store).initializeNewRoom(
+        room,
+        event.direct ? 'ALWAYS' : 'CONVERSATION',
+      );
+    return room;
+  }
   async command(input: DiscordInput, command: Command) {
     if (this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
+    this.prepareRoom(discordEvent(input, this.engine.clock.now()));
     const text = await new DiscordCommands(this.engine, this.policy, this.voice).execute(
       input,
       command,
@@ -108,7 +124,7 @@ export class DiscordAdapter {
     if (command) return this.command(input, command);
     const settings = new DiscordSettings(this.engine.store);
     if (input.guildId && settings.get(input.guildId).disabled) return;
-    settings.apply(this.engine.roomFor(event));
+    this.prepareRoom(event);
     const merged = await this.bursts.push(event);
     if (!merged) return;
     const turn = await this.engine.receive(merged, async (text, turn) => {

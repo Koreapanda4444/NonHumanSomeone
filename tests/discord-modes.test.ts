@@ -179,3 +179,80 @@ test('C72 conversation requires a direct start and follows its speaker and topic
     store.close();
   }
 });
+test('C74 new allowlisted DMs use ALWAYS and dedicated channels can opt in without accepting bots self events or systems', async () => {
+  const { DiscordAdapter } = await import('../packages/adapters/src/discord/adapter.js');
+  const store = new SqliteRepository(),
+    provider = new MockProvider(),
+    engine = new Engine(store, provider, { now: () => 1000 });
+  const adapter = new DiscordAdapter(
+    engine,
+    {
+      guilds: new Set(['g']),
+      channels: new Set(['c', 'old']),
+      dmUsers: new Set(['u']),
+      admins: new Set(['admin']),
+      adminRoles: new Set(),
+    },
+    0,
+  );
+  let sends = 0,
+    reactions = 0,
+    sequence = 0;
+  const base: DiscordInput = {
+    id: 'seed',
+    accountId: 'bot',
+    senderId: 'u',
+    bot: false,
+    channelId: 'dm',
+    text: '안녕',
+    mentioned: false,
+    send: async () => {
+      sends++;
+      return 'remote';
+    },
+    react: async () => {
+      reactions++;
+    },
+  };
+  const send = (patch: Partial<DiscordInput> = {}) =>
+    adapter.handle({ ...base, id: String(++sequence), ...patch });
+  try {
+    await send();
+    assert.equal(provider.calls, 1);
+    const dm = engine.roomFor(discordEvent(base, 1000));
+    assert.deepEqual(new ParticipationModes(store).resolve(dm), {
+      mode: 'ALWAYS',
+      source: 'new_room_default',
+    });
+    await send({ text: '확인' });
+    assert.equal(provider.calls, 1);
+    assert.equal(reactions, 1);
+    const last = String(sequence);
+    await send({ id: last, text: '확인' });
+    assert.equal(reactions, 1);
+    for (const patch of [
+      { senderId: 'denied' },
+      { senderId: 'bot' },
+      { bot: true },
+      { system: true },
+    ])
+      await send(patch);
+    assert.equal(provider.calls, 1);
+    assert.equal(sends, 1);
+    await send({ guildId: 'g', channelId: 'c', text: '일반 채널 발화' });
+    const channel = engine.roomFor(discordEvent({ ...base, guildId: 'g', channelId: 'c' }, 1000));
+    assert.equal(new ParticipationModes(store).resolve(channel).mode, 'CONVERSATION');
+    assert.equal(provider.calls, 1);
+    new ParticipationModes(store).setRoom(channel, 'ALWAYS');
+    await send({ guildId: 'g', channelId: 'c', text: '전용 채널 발화' });
+    assert.equal(provider.calls, 2);
+    const old = engine.roomFor(discordEvent({ ...base, guildId: 'g', channelId: 'old' }, 1000));
+    await send({ guildId: 'g', channelId: 'old', text: '구형 방의 일반 발화' });
+    assert.equal(new ParticipationModes(store).resolve(old).mode, 'LEGACY');
+    assert.equal(provider.calls, 2);
+  } finally {
+    adapter.stop();
+    await engine.shutdown();
+    store.close();
+  }
+});

@@ -82,3 +82,10 @@ Only human input renews the window; generated output and regeneration do not.
 Changing timing does not enable a legacy room. Sessions end at the exact expiry
 boundary, explicit goodbye, character or mode change, shutdown and restart.
 Regeneration and a slow bot response never renew the last human-input timestamp.
+
+Newly created allowlisted DMs default to ALWAYS; newly created server channels
+default to CONVERSATION. These are fallback defaults, so later server/channel
+inheritance still applies. Existing unset rooms stay LEGACY. ALWAYS handles each
+valid human burst once, using a reaction for simple acknowledgements. Commands,
+duplicates, the bot's own identity, other bots and Discord system events are
+excluded from ordinary generation. AUTO is never enabled as a new-room default.
