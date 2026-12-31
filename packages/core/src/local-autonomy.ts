@@ -98,17 +98,20 @@ export class LocalAutonomy implements AutonomyPort {
       input.context.history.at(-1)?.role === 'assistant' &&
       /^(?:고마워|감사합니다|확인|ㅇㅋ|thanks|ok)[.!\s]*$/iu.test(input.event.text)
     )
-      return {
-        action: 'react' as const,
-        behavior: 'REACT' as const,
-        reasonCode: 'local_acknowledgement',
-        score: 100,
-      };
+      return (input.style?.emoji ?? input.character.style.emoji) === 0
+        ? { action: 'ignore', behavior: 'IGNORE', reasonCode: 'reaction_disabled' }
+        : {
+            action: 'react' as const,
+            behavior: 'REACT' as const,
+            reasonCode: 'local_acknowledgement',
+            score: 100,
+          };
     const result = scoreParticipation(input);
     if (result.decision.action === 'ignore') return withResponseBehavior(result.decision);
     const length = input.style?.length ?? input.character.style.length;
     const behavior: Decision['behavior'] =
-      result.decision.reasonCode === 'local_followup'
+      result.decision.reasonCode === 'local_followup' &&
+      !input.character.language.replyHabits.includes('avoid_questions')
         ? 'FOLLOW_UP'
         : length === 'short' || (result.score < 70 && length !== 'rich')
           ? 'SHORT_REPLY'

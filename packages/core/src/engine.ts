@@ -491,6 +491,11 @@ export class Engine {
             at,
           ),
         );
+        if (decision.action === 'react' && effective.style.emoji === 0)
+          decision =
+            e.direct || directedToBot(e)
+              ? { action: 'reply', behavior: 'SHORT_REPLY', reasonCode: 'text_acknowledgement' }
+              : { action: 'ignore', behavior: 'IGNORE', reasonCode: 'reaction_disabled' };
         if (decision.action === 'command') return undefined;
         let quotaId: string | undefined;
         if (

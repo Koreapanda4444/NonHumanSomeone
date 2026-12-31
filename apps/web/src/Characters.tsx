@@ -30,6 +30,7 @@ const blank = (): Character => ({
     seriousness: 50,
   },
   style: { speech: 'casual', length: 'normal', emoji: 10, address: '', relation: 'same' },
+  language: { expressions: [], avoid: [], replyHabits: [] },
   rating: 0,
   examples: [],
 });
@@ -47,6 +48,7 @@ const definition = (c: Record): Character => ({
   conflicts: c.conflicts,
   traits: c.traits,
   style: c.style,
+  language: c.language,
   rating: c.rating,
   examples: c.examples,
 });
@@ -274,6 +276,44 @@ export function CharactersPage({
                 />
               </label>
             ))}
+            {(
+              [
+                ['expressions', '선택형 말버릇'],
+                ['avoid', '피할 표현'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                {label} · 쉼표로 구분
+                <input
+                  value={draft.language[key].join(',')}
+                  onChange={(e) =>
+                    update('language', {
+                      ...draft.language,
+                      [key]: e.target.value ? e.target.value.split(',') : [],
+                    })
+                  }
+                />
+              </label>
+            ))}
+            <label>
+              답변 습관
+              <select
+                value={draft.language.replyHabits[0] ?? ''}
+                onChange={(e) =>
+                  update('language', {
+                    ...draft.language,
+                    replyHabits: e.target.value
+                      ? [e.target.value as Character['language']['replyHabits'][number]]
+                      : [],
+                  })
+                }
+              >
+                <option value="">상황에 맞게</option>
+                <option value="answer_first">답부터</option>
+                <option value="acknowledge_first">짧은 공감부터</option>
+                <option value="avoid_questions">역질문 최소화</option>
+              </select>
+            </label>
             <label>
               배경
               <textarea

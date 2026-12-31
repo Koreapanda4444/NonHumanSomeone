@@ -26,6 +26,7 @@ export const heesu: Character = {
     seriousness: 50,
   },
   style: { speech: 'casual', length: 'normal', emoji: 15, address: '', relation: 'same' },
+  language: { expressions: [], avoid: [], replyHabits: [] },
   rating: 0,
   examples: [
     {

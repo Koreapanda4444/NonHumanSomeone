@@ -105,3 +105,49 @@ test('C87 profile fields are versioned and aliases do not summon a bot', async (
     store.close();
   }
 });
+test('C88 structured language preferences reach prompts and locally disable emoji-only reactions', async () => {
+  const { instructions } = await import('../packages/core/src/style.js');
+  const { LocalAutonomy } = await import('../packages/core/src/local-autonomy.js');
+  const c = {
+    ...heesu,
+    language: {
+      expressions: ['그러게'],
+      avoid: ['금칙어'],
+      replyHabits: ['avoid_questions' as const],
+    },
+    style: { ...heesu.style, emoji: 0 },
+  };
+  assert.match(instructions(c), /금칙어/);
+  assert.match(instructions(c), /Expressions are optional/);
+  const store = new SqliteRepository();
+  const { Engine } = await import('../packages/core/src/engine.js');
+  const { MockProvider } = await import('../packages/providers/src/mock.js');
+  const { incomingSchema } = await import('../packages/core/src/types.js');
+  const { participationContext } = await import('../packages/core/src/autonomy.js');
+  const engine = new Engine(store, new MockProvider());
+  try {
+    const e = incomingSchema.parse({
+        platform: 'discord',
+        accountId: 'bot',
+        roomId: 'g:c',
+        senderId: 'u',
+        eventId: 'seed',
+        occurredAt: Date.now(),
+        text: '고마워',
+      }),
+      room = engine.roomFor(e),
+      context = participationContext(store, e, room, c, Date.now(), 0);
+    context.history = [
+      { id: 'u', role: 'user', speakerId: context.speakerId, text: '질문', at: 1 },
+      { id: 'a', role: 'assistant', speakerId: 'heesu', text: '응답', at: 2 },
+    ];
+    assert.equal(
+      new LocalAutonomy().evaluate({ event: e, room, character: c, now: Date.now(), context })
+        .action,
+      'ignore',
+    );
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});

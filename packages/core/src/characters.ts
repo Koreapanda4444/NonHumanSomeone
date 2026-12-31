@@ -51,6 +51,17 @@ export const characterSchema = z
         relation: z.enum(['up', 'same', 'down']),
       })
       .strict(),
+    language: z
+      .object({
+        expressions: z.array(z.string().max(100)).max(20).default([]),
+        avoid: z.array(z.string().max(100)).max(30).default([]),
+        replyHabits: z
+          .array(z.enum(['answer_first', 'acknowledge_first', 'avoid_questions']))
+          .max(3)
+          .default([]),
+      })
+      .strict()
+      .default({ expressions: [], avoid: [], replyHabits: [] }),
     rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]).default(0),
     examples: z
       .array(z.object({ user: z.string().max(1000), assistant: z.string().max(1000) }))
