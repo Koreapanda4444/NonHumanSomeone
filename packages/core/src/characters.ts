@@ -18,6 +18,12 @@ export const characterSchema = z
         curiosity: score,
         initiative: score,
         expression: score,
+        honesty: score.default(50),
+        shyness: score.default(50),
+        volatility: score.default(50),
+        confidence: score.default(50),
+        sociability: score.default(50),
+        seriousness: score.default(50),
       })
       .strict(),
     style: z
@@ -71,7 +77,8 @@ export class CharacterCatalog {
       id + ':' + revision,
     );
     if (!c) throw Error('Revision not found');
-    return { ...c, id };
+    const { revision: version, active, characterId: _, ...definition } = c;
+    return { ...characterSchema.parse({ ...definition, id }), revision: version, active };
   }
   restore(id: string, revision: number) {
     const {
@@ -128,6 +135,7 @@ export class CharacterCatalog {
   get(id: string) {
     const c = this.store.get<CharacterRecord>('characters', id);
     if (!c) throw Error('Character not found');
-    return c;
+    const { revision, active, ...definition } = c;
+    return { ...characterSchema.parse(definition), revision, active };
   }
 }
