@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -37,26 +39,39 @@ test('C67 doctor reads persisted switch priority in read-only mode and never sen
   store.put('settings', { id: 'images-enabled', value: false });
   store.close();
   try {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/doctor.ts'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        DATA_DIR: data,
-        TEXT_PROVIDER: 'mock',
-        DISCORD_ENABLED: 'true',
-        DISCORD_BOT_TOKEN: 'PRIVATE_TOKEN',
-        DISCORD_ALLOWED_GUILDS: 'PRIVATE_GUILD',
-        DISCORD_ALLOWED_CHANNELS: 'PRIVATE_CHANNEL',
-        INSTAGRAM_ACCOUNT_ID: '',
-        META_APP_SECRET: '',
-        META_VERIFY_TOKEN: '',
-        META_ACCESS_TOKEN: '',
-        META_GRAPH_VERSION: '',
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type',
+        'module',
+        '-e',
+        `process.chdir(${JSON.stringify(data)}); await import(${JSON.stringify(pathToFileURL(resolve('scripts/doctor.ts')).href)});`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          DATA_DIR: data,
+          TEXT_PROVIDER: 'mock',
+          DISCORD_ENABLED: 'true',
+          DISCORD_BOT_TOKEN: 'PRIVATE_TOKEN',
+          DISCORD_ALLOWED_GUILDS: 'PRIVATE_GUILD',
+          DISCORD_ALLOWED_CHANNELS: 'PRIVATE_CHANNEL',
+          INSTAGRAM_ACCOUNT_ID: '',
+          META_APP_SECRET: '',
+          META_VERIFY_TOKEN: '',
+          META_ACCESS_TOKEN: '',
+          META_GRAPH_VERSION: '',
+        },
+        timeout: 10000,
       },
-      timeout: 10000,
-    });
-    assert.equal(result.status, 0, result.stderr);
+    );
+    assert.equal(result.status, 1, result.stderr);
     const json = JSON.parse(result.stdout);
+    assert.equal(json.checks.webBuild, false);
+    assert.equal(json.checks.savedSettingsReadable, true);
     assert.equal(json.diagnosis.discord.enabled, false);
     assert.equal(json.diagnosis.discord.enabledSource, 'saved_setting');
     assert.equal(json.diagnosis.images.enabled, false);
