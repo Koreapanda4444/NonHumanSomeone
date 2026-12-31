@@ -21,6 +21,13 @@ const changeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('remove'), table: tableSchema, id: z.string() }),
   z.object({ kind: z.literal('redact'), table: tableSchema, id: z.string() }),
   z.object({
+    kind: z.literal('participation'),
+    id: z.string(),
+    actorId: z.string(),
+    scope: z.enum(['global', 'guild', 'room']),
+    scopeId: z.string(),
+  }),
+  z.object({
     kind: z.literal('expire'),
     table: tableSchema,
     id: z.string(),
@@ -130,12 +137,37 @@ export class RevocationJournal {
     const row = value as (Entity & Record<string, unknown>) | undefined;
     const before = old as (Entity & Record<string, unknown>) | undefined;
     if (action === 'remove') {
-      if (['rooms', 'turns', 'memories', 'summaries', 'media', 'memory_sources'].includes(table))
+      if (
+        [
+          'rooms',
+          'turns',
+          'memories',
+          'summaries',
+          'media',
+          'memory_sources',
+          'interaction_states',
+        ].includes(table)
+      )
         this.record({ kind: 'remove', table, id });
       else if (table === 'grants') this.record({ kind: 'grant', id });
       return;
     }
     if (!row) return;
+    if (
+      table === 'settings' &&
+      id.startsWith('participation-personal:') &&
+      row.automatic === false &&
+      typeof row.actorId === 'string' &&
+      typeof row.scopeId === 'string' &&
+      ['global', 'guild', 'room'].includes(String(row.scope))
+    )
+      this.record({
+        kind: 'participation',
+        id,
+        actorId: row.actorId,
+        scope: row.scope as 'global' | 'guild' | 'room',
+        scopeId: row.scopeId,
+      });
     if (
       table === 'tombstones' &&
       typeof row.table === 'string' &&

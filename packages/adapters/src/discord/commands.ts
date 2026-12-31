@@ -1,5 +1,9 @@
 import { effectiveSettings } from '../../../core/src/effective-settings.js';
 import {
+  ParticipationPreferences,
+  type ParticipationScope,
+} from '../../../core/src/participation-preferences.js';
+import {
   ParticipationModes,
   participationModeSchema,
 } from '../../../core/src/participation-modes.js';
@@ -57,7 +61,7 @@ export class DiscordCommands {
     const admin =
       commandAdmin(input, this.policy) ||
       store.get<{ id: string; role: string }>('users', actorId)?.role === 'owner';
-    const read = new Set(['help', 'status', 'mode']);
+    const read = new Set(['help', 'status', 'mode', 'participation']);
     if (
       !read.has(command.name) &&
       command.name !== 'link' &&
@@ -72,7 +76,27 @@ export class DiscordCommands {
         ? this.voice.command(input, command.args, admin)
         : '음성 기능이 설정되지 않았어.';
     if (command.name === 'help')
-      return '!status · !mode [OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit] · !mode server MODE · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+      return '!status · !participation on|off|inherit [room|guild|global] · !mode [OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit] · !mode server MODE · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+    if (command.name === 'participation') {
+      const preferences = new ParticipationPreferences(store);
+      if (!arg || arg === 'status')
+        return `나에 대한 자동 참여: ${preferences.status(actorId, room).automatic ? '허용' : '거부'} · 직접 요청은 유지돼.`;
+      const scope = second ?? 'room';
+      if (
+        !['on', 'off', 'inherit'].includes(arg) ||
+        !['room', 'guild', 'global'].includes(scope) ||
+        (scope === 'guild' && !room.guildId) ||
+        command.args.length > 2
+      )
+        return '!participation on|off|inherit [room|guild|global]';
+      const result = preferences.set(
+        actorId,
+        room,
+        scope as ParticipationScope,
+        arg === 'inherit' ? undefined : arg === 'on',
+      );
+      return `나에 대한 자동 참여: ${result.automatic ? '허용' : '거부'} · 범위: ${scope} · 상위 거부는 유지돼.`;
+    }
     if (command.name === 'mode') {
       const modes = new ParticipationModes(store);
       const status = () => {

@@ -89,3 +89,15 @@ inheritance still applies. Existing unset rooms stay LEGACY. ALWAYS handles each
 valid human burst once, using a reaction for simple acknowledgements. Commands,
 duplicates, the bot's own identity, other bots and Discord system events are
 excluded from ordinary generation. AUTO is never enabled as a new-room default.
+
+`!participation off` disables automatic participation for the sender in this room;
+`on`, `inherit` and optional `room|guild|global` scopes are also supported. It does
+not require administrator rights because it changes only the authenticated sender.
+Higher personal refusals cannot be bypassed by a room grant. Direct requests are
+still handled under the room's mode and upper stops. Web account/room settings
+provide the same personal room switch. Revocation is checked again before a
+pending automatic answer is sent and preserved in the private recovery journal.
+
+AUTO has an optional evaluator port; without an evaluator, uncertain autonomous
+participation stays silent. Enabling a channel mode never creates permission for
+other rooms, disallowed identities or an opted-out user.

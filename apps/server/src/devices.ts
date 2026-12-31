@@ -3,9 +3,26 @@ import { permissionChange } from '../../../packages/core/src/links.js';
 import type { Express } from 'express';
 import type { AppDependencies } from './app.js';
 import { ApiError } from './app.js';
-import { param } from './rooms.js';
+import { param, roomAccess } from './rooms.js';
+import { ParticipationPreferences } from '../../../packages/core/src/participation-preferences.js';
 import type { Session } from './auth.js';
 export function registerDevices(app: Express, deps: AppDependencies) {
+  const participation = new ParticipationPreferences(deps.store);
+  app.get('/api/v1/rooms/:id/participation/preference', (req, res) => {
+    const room = roomAccess(deps, req);
+    res.json(participation.status(req.user!.id, room));
+  });
+  app.patch('/api/v1/rooms/:id/participation/preference', (req, res) => {
+    const room = roomAccess(deps, req);
+    const input = z
+      .object({
+        automatic: z.boolean().optional(),
+        scope: z.enum(['global', 'guild', 'room']).default('room'),
+      })
+      .strict()
+      .parse(req.body);
+    res.json(participation.set(req.user!.id, room, input.scope, input.automatic));
+  });
   app.get('/api/v1/preferences', (req, res) =>
     res.json({
       rating:

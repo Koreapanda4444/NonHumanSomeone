@@ -1,6 +1,8 @@
 import { effectiveSettings } from './effective-settings.js';
 import { ParticipationModes } from './participation-modes.js';
 import { ConversationSessions } from './conversation-sessions.js';
+import { ParticipationPreferences } from './participation-preferences.js';
+import type { AutonomyPort } from './autonomy.js';
 import {
   eventKey,
   roomKey,
@@ -43,6 +45,7 @@ export interface Turn extends Message {
   regeneratedFrom?: string;
   imported?: boolean;
   timestampPrecision?: 'record';
+  participationKind?: 'direct' | 'automatic';
 }
 export class Engine {
   private stopped = false;
@@ -68,6 +71,7 @@ export class Engine {
       ttlDays?: number;
       events?: ProgressEvents;
       scopeCheck?: (turn: Turn) => boolean;
+      autonomy?: AutonomyPort;
       image?: (
         event: IncomingEvent,
         room: Room,
@@ -147,6 +151,17 @@ export class Engine {
       (!this.options.scopeCheck || this.options.scopeCheck(turn)) &&
       room &&
       new ParticipationModes(this.store).resolve(room).mode !== 'OFF' &&
+      (turn.participationKind !== 'automatic' ||
+        (() => {
+          const source = this.store.get<InboxRecord>('inbox', turn.sourceEventId);
+          return (
+            source &&
+            new ParticipationPreferences(this.store).status(
+              actorFor(this.store, source.event),
+              room,
+            ).automatic
+          );
+        })()) &&
       room.policyVersion === (turn.policyVersion ?? room.policyVersion) &&
       (this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
         0) === (turn.permissionVersion ?? 0) &&
@@ -350,11 +365,39 @@ export class Engine {
         const at = this.clock.now();
         const confirmations = new ImageConfirmations(this.store);
         const imageFollowup = confirmations.inspect(e, room, at);
+        const automaticAllowed = new ParticipationPreferences(this.store).status(
+          actorFor(this.store, e),
+          room,
+        ).automatic;
         const behavior = this.store.get<{ id: string; enabled?: boolean; participation?: boolean }>(
           'settings',
           'room-behavior:' + room.id,
         );
         const effective = effectiveSettings(this.store, room, character);
+        let autoDecision: import('./types.js').Decision | undefined;
+        if (
+          effective.enabled &&
+          effective.participation.mode === 'AUTO' &&
+          automaticAllowed &&
+          !e.direct &&
+          !e.mentioned &&
+          !e.replyToBot &&
+          !imageFollowup &&
+          !e.bot &&
+          !e.otherTarget &&
+          ['message', 'audio'].includes(e.kind)
+        ) {
+          try {
+            autoDecision = await this.options.autonomy?.evaluate({
+              event: e,
+              room,
+              character,
+              now: at,
+            });
+          } catch {
+            /* Conservative silence, no provider fallback. */
+          }
+        }
         const last = this.store.get<{ id: string; at: number }>(
           'settings',
           'last-participation:' + room.id,
@@ -369,6 +412,8 @@ export class Engine {
           e,
           {
             enabled: effective.enabled,
+            automaticAllowed,
+            autoDecision,
             mode: effective.participation.mode,
             conversationContinuation:
               effective.participation.mode === 'CONVERSATION' &&
@@ -383,7 +428,7 @@ export class Engine {
             initiative: character.traits.initiative,
             relevant: e.replyToBot || followup,
             followup,
-            imageConfirmation: Boolean(imageFollowup),
+            imageConfirmation: Boolean(imageFollowup && imageFollowup.action !== 'other'),
             lastSpokeAt: last?.at,
           },
           at,
@@ -398,6 +443,12 @@ export class Engine {
           sourceEventId: record.id,
           policyVersion: room.policyVersion,
           permissionVersion,
+          participationKind: (e.direct ||
+          e.mentioned ||
+          e.replyToBot ||
+          (imageFollowup && imageFollowup.action !== 'other')
+            ? 'direct'
+            : 'automatic') as 'direct' | 'automatic',
           ...(e.regeneratedFrom ? { regeneratedFrom: e.regeneratedFrom } : {}),
         };
         const user: Turn = {
@@ -464,14 +515,19 @@ export class Engine {
         this.controllers.set(turn.id, abort);
         try {
           if (!permitted(e.text, cap)) throw Error('rating_input');
-          const files = await this.options.prepare?.(e, actorFor(this.store, e), room);
+          const files =
+            decision.action === 'react'
+              ? undefined
+              : await this.options.prepare?.(e, actorFor(this.store, e), room);
           abort.signal.throwIfAborted();
           const confirmation = imageFollowup
             ? confirmations.claim(imageFollowup, e, record.id)
             : undefined;
           const image =
-            confirmation?.result ??
-            (await this.options.image?.(confirmation?.event ?? e, room, abort.signal));
+            decision.action === 'react'
+              ? undefined
+              : (confirmation?.result ??
+                (await this.options.image?.(confirmation?.event ?? e, room, abort.signal)));
           const output =
             decision.action === 'react'
               ? { text: '👍', tokens: 0 }

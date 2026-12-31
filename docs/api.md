@@ -90,3 +90,9 @@ JSON 접두어는 `/api/v1`이다. Web은 같은 Origin의 HttpOnly·SameSite=St
 - 운영용 발송 조정 PATCH는 `unknown`에 한해 `{status:sent|failed, remoteId?}`로 외부 대조 결과를 기록한다. 메시지를 재전송하지 않는다. 백업 POST는 스냅샷을 생성하고 verify POST는 체크섬과 최신 제한 이력을 검사한다. 복구 적용은 오프라인 CLI에서 새 디렉터리로만 한다.
 
 서버별 입력 스키마가 실제 필드의 최종 정의다. 임의 필드와 인증 정보 설정은 API에서 거절하며 키·모델 선택은 비공개 실행 설정으로 관리한다. 웹의 운영 API는 호출 수·토큰 상한·이미지 활성화·등급·플랫폼 활성화만 변경한다.
+
+Personal participation controls: authenticated room members can GET or PATCH
+`/api/v1/rooms/:id/participation/preference`. PATCH accepts `{automatic?: boolean,
+scope?: "room"|"guild"|"global"}`; omission removes that override. The actor is
+always the session user. GET returns effective consent and that user's overrides,
+never another person's preferences. A missing guild scope is rejected.

@@ -30,6 +30,8 @@ export interface Participation {
   followup?: boolean;
   mode?: ParticipationMode | 'LEGACY';
   conversationContinuation?: boolean;
+  automaticAllowed?: boolean;
+  autoDecision?: Decision;
 }
 export function decide(e: IncomingEvent, p: Participation, now: number): Decision {
   if (e.bot) return { action: 'ignore', reasonCode: 'bot_loop' };
@@ -43,9 +45,17 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
   if (p.mode === 'ALWAYS' && !e.text.trim() && !e.attachments.length)
     return { action: 'ignore', reasonCode: 'empty_input' };
   const addressed = e.mentioned || e.replyToBot || p.imageConfirmation;
+  if (p.automaticAllowed === false && !addressed && !e.direct)
+    return { action: 'ignore', reasonCode: 'personal_opt_out' };
+  if (p.mode === 'AUTO' && !addressed && !e.direct)
+    return !e.otherTarget &&
+      p.autoDecision &&
+      ['ignore', 'react', 'reply'].includes(p.autoDecision.action)
+      ? p.autoDecision
+      : { action: 'ignore', reasonCode: e.otherTarget ? 'human_target' : 'autonomy_unavailable' };
   if (
     ['MENTION', 'CONVERSATION', 'AUTO'].includes(p.mode ?? '') &&
-    !addressed &&
+    !(addressed || (e.direct && p.mode !== 'MENTION')) &&
     !(p.mode === 'CONVERSATION' && p.conversationContinuation)
   )
     return { action: 'ignore', reasonCode: 'direct_call_required' };
@@ -67,7 +77,7 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
       now - (p.lastSpokeAt ?? -Infinity) < 600000)
   )
     return { action: 'ignore', reasonCode: 'listen' };
-  if (/^(고마워|감사합니다|확인|ㅇㅋ|thanks|ok)[.!\s]*$/iu.test(e.text))
+  if (!p.imageConfirmation && /^(고마워|감사합니다|확인|ㅇㅋ|thanks|ok)[.!\s]*$/iu.test(e.text))
     return { action: 'react', reasonCode: 'acknowledgement' };
   return {
     action: 'reply',

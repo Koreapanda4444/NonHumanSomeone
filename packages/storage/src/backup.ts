@@ -73,6 +73,11 @@ function removeRecord(store: Repository, table: Table, id: string) {
         if (source.memoryId === id) store.remove(name, source.id);
 }
 export function applyRestriction(store: Repository, change: Restriction) {
+  if (change.kind === 'participation') {
+    const { kind: _, ...row } = change;
+    store.put('settings', { ...row, automatic: false });
+    return;
+  }
   if (change.kind === 'remove') return removeRecord(store, change.table, change.id);
   if (change.kind === 'redact') return redact(store, change.table, change.id);
   if (change.kind === 'expire') {

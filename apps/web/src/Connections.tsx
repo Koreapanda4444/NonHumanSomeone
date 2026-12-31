@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { api, errorText, type User } from './api.js';
 import { RoomSettings, type Room } from './Workspace.js';
 interface Link {
@@ -35,6 +35,13 @@ export function ConnectionsPage({
   onLogout: () => void;
 }) {
   const [preference, setPreference] = useState(0);
+  const activeRoom = useRef(room?.id);
+  activeRoom.current = room?.id;
+  const [participationBusy, setParticipationBusy] = useState(false);
+  const [participation, setParticipation] = useState<{
+    automatic: boolean;
+    overrides: Record<string, boolean>;
+  }>();
   const [links, setLinks] = useState<Link[]>([]),
     [schedules, setSchedules] = useState<Schedule[]>([]),
     [devices, setDevices] = useState<Device[]>([]),
@@ -61,12 +68,23 @@ export function ConnectionsPage({
         setDevices(d);
       })
       .catch((e) => setError(errorText(e)));
+    if (room) {
+      const requestedRoom = room.id;
+      void api<NonNullable<typeof participation>>(`/rooms/${room.id}/participation/preference`)
+        .then((value) => {
+          if (activeRoom.current === requestedRoom) setParticipation(value);
+        })
+        .catch((e) => setError(errorText(e)));
+    }
     if (room)
       void api<typeof settings>(`/rooms/${room.id}/settings`)
         .then(setSettings)
         .catch((e) => setError(errorText(e)));
   };
-  useEffect(load, [room?.id]);
+  useEffect(() => {
+    setParticipation(undefined);
+    load();
+  }, [room?.id]);
   useEffect(() => {
     if (!links.some((l) => ['issued', 'verified'].includes(l.status))) return;
     const timer = setInterval(load, 5000);
@@ -132,6 +150,39 @@ export function ConnectionsPage({
         </label>
         <p className="muted">서버·대화방·캐릭터와 내 설정 중 가장 낮은 상한이 적용돼요.</p>
       </section>
+      {room && (
+        <section className="card">
+          <h2>나에 대한 자동 참여</h2>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              checked={participation?.automatic ?? true}
+              disabled={!participation || participationBusy}
+              onChange={(e) => {
+                const automatic = e.target.checked,
+                  requestedRoom = room.id;
+                setParticipation((current) => ({ automatic, overrides: current?.overrides ?? {} }));
+                setParticipationBusy(true);
+                void change(`/rooms/${room.id}/participation/preference`, 'PATCH', { automatic })
+                  .then((value) => {
+                    if (value && activeRoom.current === requestedRoom)
+                      setParticipation(value as NonNullable<typeof participation>);
+                  })
+                  .finally(() => setParticipationBusy(false));
+              }}
+            />
+            이 방에서 나에 대한 자동 참여 허용
+          </label>
+          <p className="muted">
+            꺼도 직접 요청에는 응답해요. 상위 개인 거부가 있으면 방 설정으로 덮어쓰지 않아요.
+          </p>
+          <button
+            onClick={() => void change(`/rooms/${room.id}/participation/preference`, 'PATCH', {})}
+          >
+            이 방의 개인 설정 초기화
+          </button>
+        </section>
+      )}
       <section className="card">
         <h2>계정 연결</h2>
         <p>

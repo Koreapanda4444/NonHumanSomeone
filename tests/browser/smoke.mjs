@@ -96,6 +96,15 @@ try {
   await page.getByRole('button', { name: '정정 저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('새별숲');
   await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  const automatic = page.getByRole('checkbox', {
+    name: '이 방에서 나에 대한 자동 참여 허용',
+    exact: true,
+  });
+  await expect(automatic).toBeChecked();
+  await automatic.uncheck();
+  await expect(automatic).not.toBeChecked();
+  await page.getByRole('button', { name: '이 방의 개인 설정 초기화', exact: true }).click();
+  await expect(automatic).toBeChecked();
   await page.getByRole('button', { name: 'Discord 연결 코드', exact: true }).click();
   await expect(page.locator('.code-box').first()).toBeVisible();
   await page.getByRole('button', { name: '취소', exact: true }).first().click();
