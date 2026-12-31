@@ -71,3 +71,38 @@ test('C105 human events change mixed emotions once, topic events differ and inac
     store.close();
   }
 });
+test('C106 personality sensitivity changes the same event while per-axis and total movement stay bounded', async () => {
+  const { dam } = await import('../characters/dam.js');
+  const store = new SqliteRepository(),
+    service = new StateService(store);
+  try {
+    const lively = service.event(
+      emotionRoom,
+      heesu,
+      1000,
+      '기쁘고 놀랐지만 힘들고 당황해서 피곤해. 기대도 되고 짜증나서 쉬려고',
+      'one',
+    );
+    const reserved = service.event(
+      { ...emotionRoom, characterId: 'dam' },
+      dam,
+      1000,
+      '기쁘고 놀랐지만 힘들고 당황해서 피곤해. 기대도 되고 짜증나서 쉬려고',
+      'one',
+    );
+    assert.notEqual(lively.emotions.sadness, reserved.emotions.sadness);
+    assert.ok(lively.emotions.sadness > reserved.emotions.sadness);
+    for (const state of [lively, reserved]) {
+      let movement = 0;
+      for (const key of Object.keys(state.emotions) as (keyof typeof state.emotions)[]) {
+        const difference = Math.abs(state.emotions[key] - emotionBaseline()[key]);
+        assert.ok(difference <= 10);
+        assert.ok(state.emotions[key] >= 0 && state.emotions[key] <= 100);
+        movement += difference;
+      }
+      assert.ok(movement <= 30.000001);
+    }
+  } finally {
+    store.close();
+  }
+});

@@ -41,3 +41,27 @@ export function emotionDeltas(text: string, intent: string): Partial<EmotionVect
   }
   return delta;
 }
+export function sensitiveDeltas(
+  delta: Partial<EmotionVector>,
+  traits: { volatility: number; empathy: number; seriousness: number },
+  intent: string,
+): Partial<EmotionVector> {
+  const result: Partial<EmotionVector> = {};
+  const social = new Set(['sadness', 'embarrassment', 'calm', 'tension']);
+  for (const [key, value] of Object.entries(delta)) {
+    const emotional =
+      (0.5 + traits.volatility / 100) * (social.has(key) ? 0.75 + traits.empathy / 200 : 1);
+    const context =
+      intent === 'serious' && ['joy', 'surprise'].includes(key)
+        ? 0.2
+        : intent !== 'serious' && key === 'joy'
+          ? 1 - traits.seriousness / 400
+          : 1;
+    result[key as keyof EmotionVector] = Math.max(-10, Math.min(10, value * emotional * context));
+  }
+  const total = Object.values(result).reduce((sum, value) => sum + Math.abs(value), 0);
+  if (total > 30)
+    for (const key of Object.keys(result) as (keyof EmotionVector)[])
+      result[key] = (result[key]! * 30) / total;
+  return result;
+}

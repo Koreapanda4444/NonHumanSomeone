@@ -1,5 +1,5 @@
 import { utteranceIntent } from './utterance-intent.js';
-import { emotionSchema, emotionDeltas, type EmotionVector } from './emotions.js';
+import { emotionSchema, emotionDeltas, sensitiveDeltas, type EmotionVector } from './emotions.js';
 import type { Repository, Room } from './ports.js';
 import type { Character } from './characters.js';
 export interface InteractionState {
@@ -68,7 +68,13 @@ export class StateService {
       quiet = /차분|쉬|힘들/u.test(text);
     const bound = (n: number) => Math.max(0, Math.min(100, n));
     const emotions = { ...current.emotions };
-    for (const [key, change] of Object.entries(emotionDeltas(text, utteranceIntent(text))))
+    for (const [key, change] of Object.entries(
+      sensitiveDeltas(
+        emotionDeltas(text, utteranceIntent(text)),
+        character.traits,
+        utteranceIntent(text),
+      ),
+    ))
       emotions[key as keyof EmotionVector] = bound(emotions[key as keyof EmotionVector] + change);
     const next = {
       ...current,
