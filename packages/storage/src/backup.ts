@@ -44,6 +44,7 @@ function redact(store: Repository, table: Table, id: string) {
     store.put(table, {
       ...row,
       text: '',
+      confirmation: undefined,
       deleted: true,
       ...(table === 'memories' || table === 'summaries' ? { status: 'deleted' } : {}),
     });

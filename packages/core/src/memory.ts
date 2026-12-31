@@ -78,7 +78,7 @@ export class MemoryService {
         t.memoryIds?.includes(memoryId)
       ) {
         affected.add(t.id);
-        this.store.put('turns', { ...t, text: '', deleted: true });
+        this.store.put('turns', { ...t, text: '', confirmation: undefined, deleted: true });
         this.store.put('tombstones', {
           id: 'turns:' + t.id,
           table: 'turns',

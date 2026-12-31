@@ -150,3 +150,50 @@ for (const platform of ['discord', 'instagram'] as const)
       rmSync(directory, { recursive: true, force: true });
     }
   });
+test('C63a deleting a source and replaying a privacy restriction also erases its confirmation prompt', async () => {
+  const { MemoryService } = await import('../packages/core/src/memory.js');
+  const { applyRestriction } = await import('../packages/storage/src/backup.js');
+  const store = new SqliteRepository();
+  const engine = new Engine(
+    store,
+    new MockProvider(),
+    { now: () => 1000 },
+    {
+      image: async (event) => ({
+        text: '확인할까?',
+        tokens: 0,
+        confirmation: { kind: 'image', text: event.text },
+      }),
+    },
+  );
+  const event = incomingSchema.parse({
+    platform: 'web',
+    accountId: 'local',
+    roomId: 'room',
+    senderId: 'owner',
+    eventId: 'source',
+    occurredAt: 1000,
+    text: 'SYNTHETIC_CONFIRMATION_PRIVATE 고양이 사진 한 장',
+  });
+  try {
+    const response = await engine.receive(event);
+    const room = engine.roomFor(event);
+    assert.ok(response?.confirmation);
+    const service = new MemoryService(store),
+      context = { actorId: 'owner', room, now: 1000, cap: 0 as const };
+    const fact = service.propose(context, event.text, [response!.sourceEventId + ':user'], true);
+    service.delete(context, fact.id);
+    assert.ok(!JSON.stringify(store.list('turns')).includes('SYNTHETIC_CONFIRMATION_PRIVATE'));
+    store.put('turns', {
+      ...response!,
+      id: 'replayed',
+      sequence: 99,
+      confirmation: { kind: 'image', text: 'SYNTHETIC_RESTORE_PROMPT' },
+    });
+    applyRestriction(store, { kind: 'redact', table: 'turns', id: 'replayed' });
+    assert.ok(!JSON.stringify(store.get('turns', 'replayed')).includes('SYNTHETIC_RESTORE_PROMPT'));
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});
