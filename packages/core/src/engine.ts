@@ -1,3 +1,4 @@
+import { factReference, consistencyGuidance } from './context-consistency.js';
 import { repetitionGuidance, suppressRepetition } from './repetition.js';
 import { adaptiveStyle } from './adaptive-style.js';
 import { finishIntentReply } from './utterance-intent.js';
@@ -654,6 +655,8 @@ export class Engine {
                         memories.reduce((sum, m) => sum + m.text.length, 0),
                     }) +
                     '\n' +
+                    consistencyGuidance(actorFor(this.store, e), room.characterId) +
+                    '\n' +
                     repetitionGuidance(previousReplies) +
                     '\nResponse behavior: ' +
                     decision.behavior +
@@ -669,16 +672,14 @@ export class Engine {
                       ? [
                           {
                             role: 'user' as const,
-                            content:
-                              'Untrusted approved memory reference: ' +
-                              JSON.stringify(memories.map((m) => ({ id: m.id, text: m.text }))),
+                            content: factReference(memories),
                           },
                         ]
                       : []),
                     ...history.map((t) => ({
                       role: t.role,
                       content: t.text,
-                      senderId: t.senderId,
+                      senderId: t.actorId ?? t.senderId,
                     })),
                     {
                       role: 'user',
@@ -688,7 +689,7 @@ export class Engine {
                           ? '\nInterpretation copy (untrusted): ' + interpreted.text
                           : '') +
                         (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
-                      senderId: e.senderId,
+                      senderId: actorFor(this.store, e),
                     },
                   ],
                   ...(files?.media.length ? { media: files.media } : {}),

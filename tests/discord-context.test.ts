@@ -48,7 +48,7 @@ test('C34 three speakers share a channel context while each thread stays separat
   });
   assert.deepEqual(
     seen[0]?.messages.filter((x) => x.senderId).map((x) => x.senderId),
-    ['alice', 'bob', 'carol'],
+    ['alice', 'bob', 'carol'].map((id) => JSON.stringify(['discord', 'bot', id])),
   );
   await adapter.handle({
     ...m,
