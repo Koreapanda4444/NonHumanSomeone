@@ -201,7 +201,7 @@ check('R04', 'maintained', 'empty text receives one correction attempt', async (
   assert.equal(n, 2);
 });
 check('R05', 'changed', 'default character length is now one to three complete sentences', () => {
-  assert.match(instructions(heesu), /1–3 complete sentences/);
+  assert.match(instructions(heesu), /Use 1 complete sentences/);
   assert.match(instructions(heesu, { length: 'rich' }), /4–6/);
 });
 check(

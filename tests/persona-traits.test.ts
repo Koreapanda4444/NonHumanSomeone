@@ -75,7 +75,7 @@ test('C87 profile fields are versioned and aliases do not summon a bot', async (
       values: ['정직'],
     });
     assert.deepEqual(catalog.revision('heesu', changed.revision).hobbies, ['합성취미']);
-    assert.deepEqual(catalog.revision('heesu', 1).aliases, []);
+    assert.deepEqual(catalog.revision('heesu', 1).aliases, heesu.aliases);
     assert.equal(
       characterSchema.safeParse({ ...heesu, fictionalBirthday: '02-30' }).success,
       false,

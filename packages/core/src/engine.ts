@@ -1,3 +1,4 @@
+import { dam } from '../../../characters/dam.js';
 import { ParticipationDiagnostics } from './participation-diagnostics.js';
 import { topicSignal } from './topic.js';
 import { terms } from './search.js';
@@ -96,6 +97,7 @@ export class Engine {
       ) => Promise<{ text: string; media: { mime: string; data: string }[] }>;
     } = {},
   ) {
+    if (!store.get('characters', 'dam')) new CharacterCatalog(store).create(dam);
     if (!store.get('characters', 'heesu')) new CharacterCatalog(store).create(heesu);
     this.progress = options.events ?? new ProgressEvents(store);
     this.inbox = new Inbox(store);

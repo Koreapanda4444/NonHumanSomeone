@@ -55,6 +55,10 @@ test('C80 all six response behaviors reach the real generation and delivery path
     assert.equal((await ask('g:short', '게임 이야기'))?.behavior, 'SHORT_REPLY');
     assert.equal(inputs.at(-1)?.maxTokens, 160);
     assert.match(inputs.at(-1)!.system, /Response behavior: SHORT_REPLY/);
+    store.put('settings', {
+      id: 'room-style:' + engine.roomFor(make('g:join', 'seed')).id,
+      value: { length: 'rich' },
+    });
     assert.equal((await ask('g:join', '게임 구조는 어떻게 해?'))?.behavior, 'JOIN');
     assert.match(inputs.at(-1)!.system, /Response behavior: JOIN/);
     assert.equal(await ask('g:ignore', '빨래를 해야겠다'), undefined);

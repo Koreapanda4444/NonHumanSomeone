@@ -39,3 +39,10 @@ Web 마이크는 버튼을 눌러 시작하며 녹음·중지·취소 상태를 
 소유자는 플랫폼 상태, 선택한 텍스트 모델, 호출·토큰 사용량, 일일 한도, 이미지 활성화, 불확실한 전송과 백업을 관리한다. 통화 비용은 실제 청구 자료를 연동하지 않으므로 임의 금액으로 추정하지 않는다. 진단 화면에는 인증 정보나 개인 메시지 본문을 표시하지 않는다.
 
 백업 검증은 체크섬·현재 삭제 이력·복구 조건을 확인한다. 복구 적용은 서버를 중지한 뒤 새 디렉터리에서만 한다. 현재 기기 또는 다른 로그인 세션을 해제할 수 있고, 소유자는 초대 코드를 발급한다. [백업 복구](../ops/backup-restore.md)와 [서버 전환](../ops/self-hosting.md)의 절차를 따르는 운영자가 실제 배포를 결정한다.
+
+Fresh installations include Heesu (희수), a fictional Korean messenger-style
+character, and Dam (담), a synthetic contrast with reserved, detailed polite
+responses. Stock definitions never overwrite an existing saved character or
+user revision. Character assignment starts a separate conversation segment
+when the identity changes; personal memories remain scoped to that character.
+Names and aliases describe profiles and never act as bot-call triggers.
