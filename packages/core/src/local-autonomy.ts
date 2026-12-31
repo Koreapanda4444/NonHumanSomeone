@@ -58,7 +58,10 @@ export function scoreParticipation(input: AutonomyInput): LocalAssessment {
   if (!matches && !followup && context.topic.score === 0) return ignored('unrelated_conversation');
   factors.interest = matches ? Math.min(60, 30 + matches * 15) : 0;
   factors.continuity = followup ? 60 : Math.round(context.topic.score * 25);
-  factors.initiative = character.traits.initiative * 0.2;
+  factors.initiative =
+    character.traits.initiative * 0.2 +
+    (character.traits.sociability - 50) * 0.08 -
+    (character.traits.shyness - 50) * 0.08;
   factors.question = /[?？]|(?:어떻게|왜|얼마|언제|뭐|누가)/u.test(event.text) ? 10 : 0;
   factors.density = -Math.min(40, context.humanMessagesPerMinute * 3);
   factors.recency =
