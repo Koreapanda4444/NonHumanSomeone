@@ -24,6 +24,11 @@ export function configureImages(
     provider = new OpenAIImages(openaiKey, model, transport);
   if (kind === 'gemini' && model && geminiKey)
     provider = new GeminiImages(geminiKey, model, transport);
+  engine.store.put('settings', {
+    id: 'image-runtime',
+    configured: Boolean(provider),
+    provider: kind ?? 'disabled',
+  });
   if (!engine.store.get('settings', 'images-enabled'))
     engine.store.put('settings', { id: 'images-enabled', value: env.IMAGE_ENABLED === 'true' });
   const daily = Number(env.IMAGE_DAILY_LIMIT ?? 10);

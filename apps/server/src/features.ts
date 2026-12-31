@@ -1,3 +1,4 @@
+import { effectiveSettings } from '../../../packages/core/src/effective-settings.js';
 import { tracked } from './app.js';
 import type { Express, Request } from 'express';
 import { z } from 'zod';
@@ -116,6 +117,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     const room = roomAccess(deps, req);
     res.json({
       room,
+      effective: effectiveSettings(store, room, chars.revision(room.characterId, room.revision)),
       style: store.get('settings', 'room-style:' + room.id),
       behavior: store.get('settings', 'room-behavior:' + room.id),
     });

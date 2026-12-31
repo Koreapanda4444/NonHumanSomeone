@@ -1,3 +1,7 @@
+import { effectiveSettings } from '../../../packages/core/src/effective-settings.js';
+import { CharacterCatalog } from '../../../packages/core/src/characters.js';
+import type { Room } from '../../../packages/core/src/ports.js';
+import { isMember } from '../../../packages/core/src/scopes.js';
 import { tracked } from './app.js';
 import type { Express } from 'express';
 import { z } from 'zod';
@@ -9,8 +13,25 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
-  app.get('/api/v1/admin/status', owner, (_req, res) =>
+  app.get('/api/v1/admin/status', owner, (req, res) =>
     res.json({
+      effectiveRooms: store.list<Room>('rooms').map((room) => {
+        const effective = effectiveSettings(
+          store,
+          room,
+          new CharacterCatalog(store).revision(room.characterId, room.revision),
+        );
+        return {
+          roomId: room.id,
+          name: isMember(store, room.id, req.user!.id) ? room.name : '비공개 대화',
+          platform: room.platform,
+          characterId: effective.characterId,
+          length: effective.style.length,
+          relation: effective.style.relation,
+          enabled: effective.enabled,
+          images: effective.images.enabled,
+        };
+      }),
       service: 'NHS Engine',
       provider: engine.provider.name,
       model: engine.provider.modelId ?? 'mock',

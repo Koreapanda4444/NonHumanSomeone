@@ -1,3 +1,4 @@
+import { effectiveSettings } from './effective-settings.js';
 import {
   eventKey,
   roomKey,
@@ -19,7 +20,7 @@ import { MemoryRepository } from './transient.js';
 import { recent } from './history.js';
 import { actorFor, isMember } from './scopes.js';
 import { ceiling, classify, permitted } from './policy.js';
-import { instructions, type Style } from './style.js';
+import { instructions } from './style.js';
 import { CharacterCatalog } from './characters.js';
 import { heesu } from '../../../characters/heesu.js';
 import { Outbox } from './outbox.js';
@@ -340,18 +341,7 @@ export class Engine {
           'settings',
           'room-behavior:' + room.id,
         );
-        const guild = room.guildId
-          ? this.store.get<{
-              id: string;
-              disabled?: boolean;
-              style?: Style['length'];
-              relation?: Style['relation'];
-            }>('settings', 'discord-guild:' + room.guildId)
-          : undefined;
-        const platform = this.store.get<{ id: string; enabled: boolean }>(
-          'settings',
-          'platform:' + e.platform,
-        );
+        const effective = effectiveSettings(this.store, room, character);
         const last = this.store.get<{ id: string; at: number }>(
           'settings',
           'last-participation:' + room.id,
@@ -365,7 +355,7 @@ export class Engine {
         const decision = decide(
           e,
           {
-            enabled: !guild?.disabled && behavior?.enabled !== false && platform?.enabled !== false,
+            enabled: effective.enabled,
             participation: behavior?.participation ?? false,
             initiative: character.traits.initiative,
             relevant: e.replyToBot || followup,
@@ -465,22 +455,7 @@ export class Engine {
               : (image ??
                 (await this.provider.generate({
                   system:
-                    instructions(
-                      character,
-                      {
-                        ...this.store.get<{ id: string; value: Partial<Style> }>(
-                          'settings',
-                          'default-style',
-                        )?.value,
-                        ...(guild?.style ? { length: guild.style } : {}),
-                        ...(guild?.relation ? { relation: guild.relation } : {}),
-                        ...this.store.get<{ id: string; value: Partial<Style> }>(
-                          'settings',
-                          'room-style:' + room.id,
-                        )?.value,
-                      },
-                      cap,
-                    ) +
+                    instructions(character, effective.style, cap) +
                     '\nTemporary fictional state: ' +
                     JSON.stringify(state),
                   messages: [

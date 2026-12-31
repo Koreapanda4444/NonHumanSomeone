@@ -41,3 +41,9 @@ An image proposal accepts a clear yes/no from its original sender in the same
 room and character segment for two minutes. It is consumed once. Other senders,
 uncertain answers, cancelled proposals and expired confirmations do not call the
 image provider. The same engine rule applies to Instagram replies.
+
+`!status`, model instructions, room settings and Operations use the same resolved
+style: character defaults, then global defaults, server settings, then room
+overrides. Image enablement requires the global switch, server and room permission,
+and a configured provider. `!image on` changes the server switch and reports if a
+higher-level switch or missing provider still prevents generation.

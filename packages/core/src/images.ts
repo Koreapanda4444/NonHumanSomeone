@@ -1,6 +1,7 @@
 import type { Repository, Room } from './ports.js';
 import type { Rating, Platform } from './types.js';
 import { permitted } from './policy.js';
+import { effectiveImages } from './effective-settings.js';
 export interface ImageProvider {
   name: string;
   generate(prompt: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mime: string }>;
@@ -76,19 +77,7 @@ export class ImageController {
         text: '이 플랫폼의 이미지 전송 조건을 먼저 확인해야 해. 아직 이미지를 생성하지 않았어.',
         tokens: 0,
       };
-    const enabled =
-      this.store.get<{ id: string; value: boolean }>('settings', 'images-enabled')?.value ?? false;
-    const guild = input.room.guildId
-      ? this.store.get<{ id: string; images?: boolean }>(
-          'settings',
-          'discord-guild:' + input.room.guildId,
-        )
-      : undefined;
-    const local = this.store.get<{ id: string; value: boolean }>(
-      'settings',
-      'image-enabled:' + input.room.id,
-    );
-    if (!enabled || guild?.images === false || local?.value === false || !this.provider)
+    if (!effectiveImages(this.store, input.room, Boolean(this.provider)).enabled || !this.provider)
       return {
         text: '이미지 생성이 꺼져 있거나 공급자가 설정되지 않았어. 소유자가 웹 운영 설정을 확인해줘.',
         tokens: 0,

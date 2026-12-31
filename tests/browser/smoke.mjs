@@ -101,6 +101,7 @@ try {
   await page.getByRole('button', { name: '취소', exact: true }).first().click();
   await page.getByRole('button', { name: '운영 상태', exact: true }).click();
   await expect(page.getByRole('heading', { name: '사용량과 한도' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '대화별 최종 적용값' })).toBeVisible();
   await page.getByRole('button', { name: '지금 백업', exact: true }).click();
   await expect(
     page.getByRole('button', { name: '무결성 · 복구 조건 확인', exact: true }),

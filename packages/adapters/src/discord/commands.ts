@@ -1,3 +1,4 @@
+import { effectiveSettings } from '../../../core/src/effective-settings.js';
 import { DiscordSettings } from './settings.js';
 import { randomUUID } from 'node:crypto';
 import type { Engine } from '../../../core/src/engine.js';
@@ -45,7 +46,7 @@ export class DiscordCommands {
     const { store } = this.engine;
     const guildSettings = new DiscordSettings(store);
     const event = discordEvent(input, this.engine.clock.now()),
-      room = this.engine.roomFor(event),
+      room = guildSettings.apply(this.engine.roomFor(event)),
       actorId = actorFor(store, event),
       now = this.engine.clock.now();
     const [arg, second] = command.args;
@@ -66,8 +67,14 @@ export class DiscordCommands {
         : '음성 기능이 설정되지 않았어.';
     if (command.name === 'help')
       return '!status · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
-    if (command.name === 'status')
-      return `provider: ${this.engine.provider.name}\ncharacter: ${room.characterId}\nrevision: ${room.revision}\nreply style: ${store.get<{ id: string; value: Partial<Style> }>('settings', 'room-style:' + room.id)?.value.length ?? (input.guildId ? guildSettings.get(input.guildId).style : undefined) ?? 'normal'}\npersona age relation: ${input.guildId ? (guildSettings.get(input.guildId).relation ?? 'same') : 'same'}\nmemory ttl days: ${this.engine.options.ttlDays ?? 30}\nmessages: ${this.engine.turns(room.id).filter((t) => !t.deleted && t.segment === room.segment).length}`;
+    if (command.name === 'status') {
+      const effective = effectiveSettings(
+        store,
+        room,
+        new CharacterCatalog(store).revision(room.characterId, room.revision),
+      );
+      return `provider: ${this.engine.provider.name}\ncharacter: ${effective.characterId}\nrevision: ${effective.revision}\nreply style: ${effective.style.length}\npersona age relation: ${effective.style.relation}\nresponses enabled: ${effective.enabled}\nimages: ${effective.images.enabled} (global=${effective.images.global}, guild=${effective.images.guild}, room=${effective.images.room}, configured=${effective.images.configured})\nmemory ttl days: ${this.engine.options.ttlDays ?? 30}\nmessages: ${this.engine.turns(room.id).filter((t) => !t.deleted && t.segment === room.segment).length}`;
+    }
     if (command.name === 'link') {
       if (input.guildId) return '계정 연결은 본인 DM에서만 확인할 수 있어.';
       if (!arg) return '!link CODE';
@@ -125,7 +132,12 @@ export class DiscordCommands {
     if (command.name === 'image') {
       if (!['on', 'off'].includes(arg ?? '')) return '!image on|off';
       guildSettings.update(input.guildId, { images: arg === 'on' });
-      return `이미지 생성: ${arg}`;
+      const effective = effectiveSettings(
+        store,
+        store.get<typeof room>('rooms', room.id)!,
+        new CharacterCatalog(store).revision(room.characterId, room.revision),
+      );
+      return `이미지 생성: ${arg} · 최종: ${effective.images.enabled ? '사용' : '꺼짐'} (전역=${effective.images.global}, 공급자 설정=${effective.images.configured})`;
     }
     if (command.name === 'persona') {
       const suffix = arg?.match(/^(.*)-(up|same|down)$/);

@@ -5,6 +5,16 @@ interface Status {
   provider: string;
   model: string;
   interruptedRequests: number;
+  effectiveRooms?: {
+    roomId: string;
+    name: string;
+    platform: string;
+    characterId: string;
+    length: string;
+    relation: string;
+    enabled: boolean;
+    images: boolean;
+  }[];
   platforms: Record<string, { enabled: boolean; connection: string }>;
   uncertainDeliveries: number;
 }
@@ -124,6 +134,23 @@ export function OperationsPage() {
           </section>
         ))}
       </div>
+      <section className="card">
+        <h2>대화별 최종 적용값</h2>
+        <p className="muted">
+          캐릭터 기본값 → 전역 → 서버 → 방 순서로 문체를 적용해요. 상위 중지는 유지돼요.
+        </p>
+        {status?.effectiveRooms?.map((room) => (
+          <div className="card" key={room.roomId}>
+            <strong>{room.name}</strong>
+            <p>
+              {room.platform} · {room.characterId} · 길이 {room.length} · 관계 {room.relation}
+            </p>
+            <p>
+              응답 {room.enabled ? '사용' : '중지'} · 이미지 {room.images ? '사용' : '꺼짐'}
+            </p>
+          </div>
+        ))}
+      </section>
       <section className="card">
         <h2>사용량과 한도</h2>
         <div className="metric-grid">
