@@ -50,6 +50,12 @@ export function effectiveSettings(store: Repository, room: Room, character: Char
       behavior?.enabled !== false &&
       store.get<{ id: string; enabled: boolean }>('settings', 'platform:' + room.platform)
         ?.enabled !== false,
+    explicitLength: Boolean(
+      guild?.style ||
+      store.get<{ id: string; value: Partial<Style> }>('settings', 'default-style')?.value.length ||
+      store.get<{ id: string; value: Partial<Style> }>('settings', 'room-style:' + room.id)?.value
+        .length,
+    ),
     style: composeStyle(character, {
       ...store.get<{ id: string; value: Partial<Style> }>('settings', 'default-style')?.value,
       ...(guild?.style ? { length: guild.style } : {}),

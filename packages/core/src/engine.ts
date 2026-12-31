@@ -1,3 +1,4 @@
+import { adaptiveStyle } from './adaptive-style.js';
 import { finishIntentReply } from './utterance-intent.js';
 import { interpretKorean } from './korean.js';
 import { dam } from '../../../characters/dam.js';
@@ -587,6 +588,16 @@ export class Engine {
           ).filter((t) => t.id !== user.id),
           Math.max(0, 12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0)),
         );
+        const responseStyle = adaptiveStyle(
+          effective.style,
+          effective.explicitLength,
+          interpreted.text,
+          history.filter((t) => t.role === 'user').map((t) => t.text),
+        );
+        const selectedStyle =
+          decision.behavior === 'SHORT_REPLY' && !effective.explicitLength
+            ? { ...responseStyle, length: 'short' as const }
+            : responseStyle;
         let turn: Turn = {
           ...base,
           id: record.id + ':assistant',
@@ -633,20 +644,13 @@ export class Engine {
                 (diagnostics.generated(diagnosticId),
                 await this.provider.generate({
                   system:
-                    instructions(
-                      character,
-                      decision.behavior === 'SHORT_REPLY'
-                        ? { ...effective.style, length: 'short' }
-                        : effective.style,
-                      cap,
-                      {
-                        text: e.text,
-                        referenceChars:
-                          e.text.length +
-                          history.reduce((sum, t) => sum + t.text.length, 0) +
-                          memories.reduce((sum, m) => sum + m.text.length, 0),
-                      },
-                    ) +
+                    instructions(character, selectedStyle, cap, {
+                      text: e.text,
+                      referenceChars:
+                        e.text.length +
+                        history.reduce((sum, t) => sum + t.text.length, 0) +
+                        memories.reduce((sum, m) => sum + m.text.length, 0),
+                    }) +
                     '\nResponse behavior: ' +
                     decision.behavior +
                     (decision.behavior === 'JOIN'
@@ -685,7 +689,11 @@ export class Engine {
                   ],
                   ...(files?.media.length ? { media: files.media } : {}),
                   maxTokens: Math.min(
-                    decision.behavior === 'SHORT_REPLY' ? 160 : 16384,
+                    selectedStyle.length === 'short'
+                      ? 160
+                      : selectedStyle.length === 'rich'
+                        ? 1800
+                        : 700,
                     this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
                       ?.maxTokens ?? 700,
                   ),
