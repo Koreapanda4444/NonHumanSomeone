@@ -1,3 +1,4 @@
+import { emotionExpression, emotionStyle, emotionPolish } from './emotion-expression.js';
 import { deliveryGap } from './delivery-timing.js';
 import { DeliveryCancelled } from './outbox.js';
 import { composeMessages, compositionSettings } from './message-composition.js';
@@ -683,10 +684,16 @@ export class Engine {
           interpreted.text,
           history.filter((t) => t.role === 'user').map((t) => t.text),
         );
+        const emotionallyAdjustedStyle = emotionStyle(
+          responseStyle,
+          effective.explicitLength,
+          interpreted.text,
+          state.emotions,
+        );
         const selectedStyle =
           decision.behavior === 'SHORT_REPLY' && !effective.explicitLength
-            ? { ...responseStyle, length: 'short' as const }
-            : responseStyle;
+            ? { ...emotionallyAdjustedStyle, length: 'short' as const }
+            : emotionallyAdjustedStyle;
         let turn: Turn = {
           ...base,
           id: record.id + ':assistant',
@@ -752,7 +759,9 @@ export class Engine {
                         ? '. Continue only this topic; ask at most one relevant clarification when necessary.'
                         : '') +
                     '\nTemporary fictional state: ' +
-                    JSON.stringify(state),
+                    JSON.stringify(state) +
+                    '\nEmotion expression guide: ' +
+                    JSON.stringify(emotionExpression(state.emotions, interpreted.text)),
                   messages: [
                     ...(memories.length
                       ? [
@@ -795,9 +804,12 @@ export class Engine {
           if (!image && decision.action !== 'react')
             output = {
               ...output,
-              text: suppressRepetition(
-                finishIntentReply(output.text, interpreted.text),
-                previousReplies,
+              text: emotionPolish(
+                suppressRepetition(
+                  finishIntentReply(output.text, interpreted.text),
+                  previousReplies,
+                ),
+                interpreted.text,
               ),
             };
           if (!permitted(output.text, cap)) throw Error('rating_output');
