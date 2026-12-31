@@ -1,3 +1,4 @@
+import { topicSignal } from './topic.js';
 import type { Repository, Room } from './ports.js';
 import type { Character } from './characters.js';
 import type { IncomingEvent } from './types.js';
@@ -51,17 +52,14 @@ export class ConversationSessions {
     }
     if (event.otherTarget || event.bot || actor !== state.actorId || noise(event.text))
       return false;
-    const excluded = new Set([...terms(character.name), ...terms(character.id)]);
-    const query = [...terms(event.text)].filter((term) => !excluded.has(term));
-    const overlap = query.some((term) => state.topic.includes(term));
-    const reference = /^(?:그건|그거|그럼|그러면|그래서|이건|아까 말한).+/u.test(event.text.trim());
-    const answer =
-      state.expectsAnswer &&
-      event.text.trim().length <= 40 &&
-      !/[?？]|(?:뭐|어떻게|언제|왜|얼마)/u.test(event.text) &&
-      query.length > 0;
-    return overlap || reference || answer;
+    const signal = topicSignal(event.text, state.topic, state.expectsAnswer, [
+      character.name,
+      character.id,
+    ]);
+    if (signal.relation === 'shift') this.clearRoom(room.id);
+    return signal.relation === 'continue' || signal.relation === 'answer';
   }
+
   delivered(event: IncomingEvent, room: Room, character: Character, now: number, reply: string) {
     if (ending(event.text)) {
       this.clearRoom(room.id);
@@ -79,7 +77,16 @@ export class ConversationSessions {
       policyVersion: room.policyVersion,
       actorId: actorFor(this.store, event),
       lastHumanAt: Math.min(event.occurredAt, now),
-      topic: topic.length ? topic : (old?.topic ?? []),
+      topic:
+        old &&
+        ['contextual_reference', 'answer_to_last_question'].includes(
+          topicSignal(event.text, old.topic, old.expectsAnswer, [character.name, character.id])
+            .reasonCode,
+        )
+          ? [...new Set([...old.topic, ...topic])].slice(0, 20)
+          : topic.length
+            ? topic
+            : (old?.topic ?? []),
       expectsAnswer: /[?？]\s*$/u.test(reply),
     });
   }

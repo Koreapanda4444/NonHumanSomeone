@@ -1,3 +1,4 @@
+import { topicSignal, type TopicSignal } from './topic.js';
 import type { IncomingEvent, Decision } from './types.js';
 import type { Room } from './ports.js';
 import type { Character } from './characters.js';
@@ -26,6 +27,7 @@ export interface ParticipationContext {
   humanMessagesPerMinute: number;
   currentTerms: string[];
   topicTerms: string[];
+  topic: TopicSignal;
   scope: {
     roomId: string;
     segment: string;
@@ -107,6 +109,17 @@ export function participationContext(
         .slice(-3)
         .map((turn) => turn.text)
         .join(' '),
+    ),
+    topic: topicSignal(
+      event.text,
+      scopedTerms(
+        humans
+          .slice(-3)
+          .map((turn) => turn.text)
+          .join(' '),
+      ),
+      turns.at(-1)?.role === 'assistant' && /[?？]\s*$/u.test(turns.at(-1)?.text ?? ''),
+      [character.name, character.id],
     ),
     scope: {
       roomId: room.id,
