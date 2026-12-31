@@ -17,7 +17,9 @@ const slang: Record<string, string> = {
 export function interpretKorean(text: string) {
   if (text.trimStart().startsWith('!') || text.trimStart().startsWith('/')) return text;
   return text
-    .split(/(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<[@#][^>]+>|@[\p{L}\p{N}_]+)/gu)
+    .split(
+      /(```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|(?=\n)|$)|https?:\/\/[^\s<>]+|<[@#][^>]+>|@[\p{L}\p{N}_]+)/gu,
+    )
     .map((part, index) =>
       index % 2
         ? part

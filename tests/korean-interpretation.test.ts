@@ -1,3 +1,4 @@
+import { utteranceIntent } from '../packages/core/src/utterance-intent.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interpretKorean } from '../packages/core/src/korean.js';
@@ -40,4 +41,12 @@ test('C95 interpretation normalizes Korean shorthand without changing commands m
     await engine.shutdown();
     store.close();
   }
+});
+test('C110b unfinished code blocks and inline code remain protected interpretation data', () => {
+  assert.equal(
+    interpretKorean('어케\n```python\nㄱㄱ ㅋㅋㅋㅋ'),
+    '어떻게\n```python\nㄱㄱ ㅋㅋㅋㅋ',
+  );
+  assert.equal(interpretKorean('어케 `ㄱㄱ ㅋㅋㅋㅋ'), '어떻게 `ㄱㄱ ㅋㅋㅋㅋ');
+  assert.equal(interpretKorean('```\n힘들어 ㄱㄱ'), '```\n힘들어 ㄱㄱ');
 });

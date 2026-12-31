@@ -3,7 +3,7 @@ export type UtteranceIntent =
   'greeting' | 'chat' | 'joke' | 'question' | 'serious' | 'acknowledgement' | 'ending';
 export function utteranceIntent(text: string): UtteranceIntent {
   const t = interpretKorean(text)
-    .replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/gu, '')
+    .replace(/```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|(?=\n)|$)|https?:\/\/\S+/gu, '')
     .trim();
   if (
     /^(?:그만(?:하자)?|이제\s*그만|여기까지|잘\s*(?:자|가)|나갈게|나중에\s*(?:하자|얘기하자)|bye)[.!\s]*$/iu.test(
