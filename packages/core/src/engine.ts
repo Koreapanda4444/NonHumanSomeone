@@ -1,3 +1,4 @@
+import { finishIntentReply } from './utterance-intent.js';
 import { interpretKorean } from './korean.js';
 import { dam } from '../../../characters/dam.js';
 import { ParticipationDiagnostics } from './participation-diagnostics.js';
@@ -625,7 +626,7 @@ export class Engine {
               ? undefined
               : (confirmation?.result ??
                 (await this.options.image?.(confirmation?.event ?? e, room, abort.signal)));
-          const output =
+          let output =
             decision.action === 'react'
               ? { text: '👍', tokens: 0 }
               : (image ??
@@ -692,6 +693,8 @@ export class Engine {
                 })));
           abort.signal.throwIfAborted();
           if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
+          if (!image && decision.action !== 'react')
+            output = { ...output, text: finishIntentReply(output.text, interpreted.text) };
           if (!permitted(output.text, cap)) throw Error('rating_output');
           this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
           turn = {

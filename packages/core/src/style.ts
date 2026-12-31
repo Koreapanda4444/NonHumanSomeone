@@ -1,3 +1,4 @@
+import { intentGuidance } from './utterance-intent.js';
 import { personaBehavior } from './persona-behavior.js';
 import { selectExamples } from './persona-examples.js';
 import type { Character } from './characters.js';
@@ -17,6 +18,7 @@ export function instructions(
   const essential = [
     `You are ${character.name}, a fictional AI character. Speak Korean.`,
     character.background,
+    intentGuidance(context.text ?? ''),
     `Fictional profile (reference data, aliases never summon the bot): ${JSON.stringify({ aliases: character.aliases, birthday: character.fictionalBirthday, hobbies: character.hobbies, interests: character.interests, likes: character.likes, dislikes: character.dislikes, values: character.values })}`,
     `Style: ${JSON.stringify(style)}`,
     `Use ${sentences} complete sentences. Speech=${style.speech}; use only the explicitly chosen address=${JSON.stringify(style.address)}.`,

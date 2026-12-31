@@ -1,3 +1,4 @@
+import { utteranceIntent } from './utterance-intent.js';
 import { topicSignal } from './topic.js';
 import type { Repository, Room } from './ports.js';
 import type { Character } from './characters.js';
@@ -20,11 +21,8 @@ const key = (room: Room) =>
 const shifted = (text: string) =>
   /(?:다른\s*(?:얘기|이야기|주제)|새로운\s*(?:화제|주제)|그건\s*그렇고|화제\s*전환)/u.test(text);
 const noise = (text: string) => /^(?:ㅋ+|ㅎ+|[.!?\s]+)$/u.test(text.trim());
-const ending = (text: string) =>
-  /^(?:그만(?:하자)?|여기까지|잘\s*자|나갈게|나중에\s*(?:하자|얘기하자)|bye)[.!\s]*$/iu.test(
-    text.trim(),
-  );
-/** Bounded, room-local continuation metadata; no clock-only blanket response window. */
+const ending = (text: string) => utteranceIntent(text) === 'ending';
+
 export class ConversationSessions {
   constructor(readonly store: Repository) {}
   clearRoom(roomId: string) {

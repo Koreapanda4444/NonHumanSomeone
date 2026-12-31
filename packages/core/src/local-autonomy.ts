@@ -1,3 +1,4 @@
+import { utteranceIntent } from './utterance-intent.js';
 import type { AutonomyInput, AutonomyPort } from './autonomy.js';
 import type { Decision } from './types.js';
 import { conversationTarget } from './conversation-target.js';
@@ -94,6 +95,8 @@ export function scoreParticipation(input: AutonomyInput): LocalAssessment {
 }
 export class LocalAutonomy implements AutonomyPort {
   evaluate(input: AutonomyInput): Decision {
+    if (utteranceIntent(input.event.text) === 'ending')
+      return { action: 'ignore', behavior: 'IGNORE', reasonCode: 'conversation_ending' };
     const lastHuman = input.context.history.filter((turn) => turn.role === 'user').at(-1);
     if (
       conversationTarget(input).kind !== 'human' &&

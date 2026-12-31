@@ -1,9 +1,11 @@
+import { utteranceIntent } from './utterance-intent.js';
 import type { Character } from './characters.js';
 export type ExampleScenario = 'greeting' | 'chat' | 'question' | 'serious';
 export function exampleScenario(text: string): ExampleScenario {
-  if (/힘들|괴롭|슬프|진지|상담|걱정|불안|속상/u.test(text)) return 'serious';
-  if (/^(?:안녕|하이|ㅎㅇ|좋은 아침|반가워)[.!\s]*$/u.test(text.trim())) return 'greeting';
-  return /[?？]|알려|설명|어떻게|왜|얼마/u.test(text) ? 'question' : 'chat';
+  const intent = utteranceIntent(text);
+  return ['greeting', 'question', 'serious'].includes(intent)
+    ? (intent as ExampleScenario)
+    : 'chat';
 }
 export function selectExamples(character: Character, text: string, budget: number) {
   const scenario = exampleScenario(text),
