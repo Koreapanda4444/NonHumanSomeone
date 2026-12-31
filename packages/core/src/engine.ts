@@ -24,6 +24,7 @@ import { CharacterCatalog } from './characters.js';
 import { heesu } from '../../../characters/heesu.js';
 import { Outbox } from './outbox.js';
 import { Inbox, type InboxRecord } from './inbox.js';
+import { ImageConfirmations, type ImageConfirmation } from './image-confirmations.js';
 export interface Turn extends Message {
   sequence: number;
   status: 'queued' | 'generating' | 'checking' | 'sent' | 'failed' | 'cancelled' | 'unknown';
@@ -35,7 +36,7 @@ export interface Turn extends Message {
   memoryIds?: string[];
   reasonCode?: string;
   attachmentIds?: string[];
-  confirmation?: { kind: 'image'; text: string };
+  confirmation?: ImageConfirmation;
   regeneratedFrom?: string;
   imported?: boolean;
   timestampPrecision?: 'record';
@@ -333,6 +334,8 @@ export class Engine {
           this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
           0;
         const at = this.clock.now();
+        const confirmations = new ImageConfirmations(this.store);
+        const imageFollowup = confirmations.inspect(e, room, at);
         const behavior = this.store.get<{ id: string; enabled?: boolean; participation?: boolean }>(
           'settings',
           'room-behavior:' + room.id,
@@ -360,6 +363,7 @@ export class Engine {
             participation: behavior?.participation ?? false,
             initiative: character.traits.initiative,
             relevant: e.replyToBot,
+            imageConfirmation: Boolean(imageFollowup),
             lastSpokeAt: last?.at,
           },
           at,
@@ -441,7 +445,13 @@ export class Engine {
         try {
           if (!permitted(e.text, cap)) throw Error('rating_input');
           const files = await this.options.prepare?.(e, actorFor(this.store, e), room);
-          const image = await this.options.image?.(e, room, abort.signal);
+          abort.signal.throwIfAborted();
+          const confirmation = imageFollowup
+            ? confirmations.claim(imageFollowup, e, record.id)
+            : undefined;
+          const image =
+            confirmation?.result ??
+            (await this.options.image?.(confirmation?.event ?? e, room, abort.signal));
           const output =
             decision.action === 'react'
               ? { text: '👍', tokens: 0 }
@@ -502,7 +512,15 @@ export class Engine {
           turn = {
             ...turn,
             ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
-            ...(image?.confirmation ? { confirmation: image.confirmation } : {}),
+            ...(image?.confirmation
+              ? {
+                  confirmation: {
+                    ...image.confirmation,
+                    state: 'pending' as const,
+                    expiresAt: this.clock.now() + 120000,
+                  },
+                }
+              : {}),
             text: output.text,
             rating: Math.max(
               classify(output.text) as number,

@@ -36,3 +36,8 @@ reference are grouped for 1.5 seconds. A direct mention or bot-reply signal in
 any member of the group is retained. All native message IDs are recorded for
 persistent duplicate suppression; replacing the in-memory buffer does not make
 those messages eligible for another reply.
+
+An image proposal accepts a clear yes/no from its original sender in the same
+room and character segment for two minutes. It is consumed once. Other senders,
+uncertain answers, cancelled proposals and expired confirmations do not call the
+image provider. The same engine rule applies to Instagram replies.

@@ -6,12 +6,13 @@ export interface Participation {
   relevant: boolean;
   lastSpokeAt?: number;
   lastSpeakerWasBot?: boolean;
+  imageConfirmation?: boolean;
 }
 export function decide(e: IncomingEvent, p: Participation, now: number): Decision {
   if (e.bot) return { action: 'ignore', reasonCode: 'bot_loop' };
   if (!p.enabled) return { action: 'ignore', reasonCode: 'paused' };
   if (e.kind === 'command') return { action: 'command', reasonCode: 'explicit_command' };
-  const direct = e.direct || e.mentioned || e.replyToBot;
+  const direct = e.direct || e.mentioned || e.replyToBot || p.imageConfirmation;
   if (
     !direct &&
     (e.otherTarget ||
