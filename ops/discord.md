@@ -70,3 +70,9 @@ image confirmations are scoped continuations of a delivered proposal.
 The adapter reads SDK mention IDs and fetched reply-author IDs. References:
 [Discord message object](https://docs.discord.com/developers/resources/message)
 and [discord.js MessageMentions](https://discord.js.org/docs/packages/discord.js/main/MessageMentions%3AClass).
+
+CONVERSATION starts with an actual mention or bot reply. Within its initial
+90-second window it accepts related follow-up questions from that speaker, or a
+short answer to the bot's question. Another person's laughter, a reply addressed
+to a human, a name alone and an explicit topic change do not create a reply.
+Only human input renews the window; generated output and regeneration do not.

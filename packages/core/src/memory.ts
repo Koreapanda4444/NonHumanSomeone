@@ -69,6 +69,9 @@ export class MemoryService {
     return memory;
   }
   invalidate(roomId: string, sourceIds: string[], memoryId: string, now: number) {
+    for (const state of this.store.list<{ id: string; roomId?: string }>('interaction_states'))
+      if (state.id.startsWith('conversation:') && state.roomId === roomId)
+        this.store.remove('interaction_states', state.id);
     const room = this.store.get<Room>('rooms', roomId);
     const affected = new Set(sourceIds);
     for (const t of this.store.list<Turn & { memoryIds?: string[] }>('turns'))

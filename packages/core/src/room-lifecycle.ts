@@ -14,6 +14,7 @@ export function deleteRoom(store: Repository, room: Room, now: number) {
       'outbox',
       'segments',
       'bindings',
+      'interaction_states',
     ] as Table[]) {
       for (const row of store.list<{
         id: string;

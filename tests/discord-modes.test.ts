@@ -122,3 +122,60 @@ test('C71 MENTION responds only to receiving-bot mentions or bot replies; OFF pr
     store.close();
   }
 });
+test('C72 conversation requires a direct start and follows its speaker and topic rather than every timely message', async () => {
+  const { DiscordAdapter } = await import('../packages/adapters/src/discord/adapter.js');
+  const store = new SqliteRepository(),
+    provider = new MockProvider();
+  let now = 1000;
+  const engine = new Engine(store, provider, { now: () => now }),
+    adapter = new DiscordAdapter(
+      engine,
+      {
+        guilds: new Set(['g']),
+        channels: new Set(['c']),
+        dmUsers: new Set(),
+        admins: new Set(),
+        adminRoles: new Set(),
+      },
+      0,
+    );
+  const base: DiscordInput = {
+    id: 'seed',
+    accountId: 'bot',
+    senderId: 'a',
+    bot: false,
+    guildId: 'g',
+    channelId: 'c',
+    text: '게임 이야기',
+    mentioned: false,
+    mentionTargets: [],
+    send: async () => 'remote',
+  };
+  const room = engine.roomFor(discordEvent(base, now));
+  new ParticipationModes(store).setRoom(room, 'CONVERSATION');
+  let id = 0;
+  const send = (text: string, patch: Partial<DiscordInput> = {}) => {
+    now++;
+    return adapter.handle({ ...base, id: String(++id), text, ...patch });
+  };
+  try {
+    await send('게임 질문이 있어');
+    assert.equal(provider.calls, 0);
+    await send('게임 구조 알려줘', { mentionTargets: ['bot'] });
+    assert.equal(provider.calls, 1);
+    await send('그건 얼마야?');
+    assert.equal(provider.calls, 2);
+    await send('ㅋㅋ', { senderId: 'b' });
+    assert.equal(provider.calls, 2);
+    await send('그건 얼마야?', { replyTo: 'human', replyAuthorId: 'b' });
+    assert.equal(provider.calls, 2);
+    await send('다른 주제인데 오늘 날씨 어때?');
+    assert.equal(provider.calls, 2);
+    await send('그럼 어떻게 해?');
+    assert.equal(provider.calls, 2);
+  } finally {
+    adapter.stop();
+    await engine.shutdown();
+    store.close();
+  }
+});

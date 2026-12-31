@@ -29,6 +29,7 @@ export interface Participation {
   imageConfirmation?: boolean;
   followup?: boolean;
   mode?: ParticipationMode | 'LEGACY';
+  conversationContinuation?: boolean;
 }
 export function decide(e: IncomingEvent, p: Participation, now: number): Decision {
   if (e.bot) return { action: 'ignore', reasonCode: 'bot_loop' };
@@ -36,10 +37,17 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
   if (e.kind === 'command') return { action: 'command', reasonCode: 'explicit_command' };
   if (p.mode === 'OFF') return { action: 'ignore', reasonCode: 'mode_off' };
   const addressed = e.mentioned || e.replyToBot || p.imageConfirmation;
-  if (['MENTION', 'CONVERSATION', 'AUTO'].includes(p.mode ?? '') && !addressed)
+  if (
+    ['MENTION', 'CONVERSATION', 'AUTO'].includes(p.mode ?? '') &&
+    !addressed &&
+    !(p.mode === 'CONVERSATION' && p.conversationContinuation)
+  )
     return { action: 'ignore', reasonCode: 'direct_call_required' };
   const direct = e.direct || e.mentioned || e.replyToBot || p.imageConfirmation;
-  const continuation = p.participation && p.followup && !e.otherTarget;
+  const continuation =
+    p.mode === 'CONVERSATION'
+      ? p.conversationContinuation
+      : p.participation && p.followup && !e.otherTarget;
   if (
     !direct &&
     !continuation &&

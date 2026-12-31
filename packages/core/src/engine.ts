@@ -1,5 +1,6 @@
 import { effectiveSettings } from './effective-settings.js';
 import { ParticipationModes } from './participation-modes.js';
+import { ConversationSessions } from './conversation-sessions.js';
 import {
   eventKey,
   roomKey,
@@ -56,6 +57,7 @@ export class Engine {
   readonly progress: ProgressEvents;
   readonly inbox: Inbox;
   readonly outbox: Outbox;
+  readonly conversations: ConversationSessions;
   constructor(
     readonly store: Repository,
     readonly provider: TextProvider,
@@ -82,6 +84,7 @@ export class Engine {
     this.progress = options.events ?? new ProgressEvents(store);
     this.inbox = new Inbox(store);
     this.outbox = new Outbox(store);
+    this.conversations = new ConversationSessions(store);
     // A process restart never replays a generation or an uncertain external send.
     for (const item of store.list<InboxRecord>('inbox'))
       if (item.id.startsWith('instagram-webhook:') && item.status === 'received') continue;
@@ -359,6 +362,9 @@ export class Engine {
           {
             enabled: effective.enabled,
             mode: effective.participation.mode,
+            conversationContinuation:
+              effective.participation.mode === 'CONVERSATION' &&
+              this.conversations.allows(e, room, character, at),
             participation: behavior?.participation ?? false,
             initiative: character.traits.initiative,
             relevant: e.replyToBot || followup,
@@ -573,6 +579,8 @@ export class Engine {
         this.store.put('turns', turn);
         if (turn.status === 'sent')
           this.store.put('settings', { id: 'last-participation:' + room.id, at });
+        if (turn.status === 'sent' && effective.participation.mode === 'CONVERSATION')
+          this.conversations.delivered(e, room, character, at, turn.text);
         if (turn.status === 'sent')
           new StateService(this.store).delivered(room, character, at, e.text);
         if (turn.status === 'sent')
