@@ -6,6 +6,12 @@ type Record = Character & { revision: number; active: boolean; characterId?: str
 const blank = (): Character => ({
   id: '',
   name: '새 캐릭터',
+  aliases: [],
+  fictionalBirthday: '',
+  hobbies: [],
+  likes: [],
+  dislikes: [],
+  values: [],
   background: '',
   interests: [],
   conflicts: [],
@@ -30,6 +36,12 @@ const blank = (): Character => ({
 const definition = (c: Record): Character => ({
   id: c.characterId ?? c.id,
   name: c.name,
+  aliases: c.aliases,
+  fictionalBirthday: c.fictionalBirthday,
+  hobbies: c.hobbies,
+  likes: c.likes,
+  dislikes: c.dislikes,
+  values: c.values,
   background: c.background,
   interests: c.interests,
   conflicts: c.conflicts,
@@ -237,6 +249,31 @@ export function CharactersPage({
                 <input value={draft.name} onChange={(e) => update('name', e.target.value)} />
               </label>
             </div>
+            <label>
+              가상 생일 (MM-DD)
+              <input
+                value={draft.fictionalBirthday}
+                onChange={(e) => update('fictionalBirthday', e.target.value)}
+                placeholder="05-16"
+              />
+            </label>
+            {(
+              [
+                ['aliases', '별명'],
+                ['hobbies', '취미'],
+                ['likes', '선호'],
+                ['dislikes', '비선호'],
+                ['values', '가치관'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                {label} · 쉼표로 구분
+                <input
+                  value={draft[key].join(',')}
+                  onChange={(e) => update(key, e.target.value ? e.target.value.split(',') : [])}
+                />
+              </label>
+            ))}
             <label>
               배경
               <textarea

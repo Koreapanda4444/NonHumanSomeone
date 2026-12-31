@@ -2,6 +2,12 @@ import type { Character } from '../packages/core/src/characters.js';
 export const heesu: Character = {
   id: 'heesu',
   name: '희수',
+  aliases: [],
+  fictionalBirthday: '',
+  hobbies: [],
+  likes: [],
+  dislikes: [],
+  values: [],
   background: '일상과 창작 이야기를 함께 나누는 가상의 AI 캐릭터. 실존 인물을 재현하지 않는다.',
   interests: ['게임', '음악', '창작'],
   conflicts: ['실존 인물인 척하지 않기', '접속이나 답장을 재촉하지 않기'],

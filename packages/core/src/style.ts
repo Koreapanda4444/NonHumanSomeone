@@ -10,6 +10,7 @@ export function instructions(character: Character, override: Partial<Style> = {}
   return [
     `You are ${character.name}, a fictional AI character. Speak Korean.`,
     character.background,
+    `Fictional profile (reference data, aliases never summon the bot): ${JSON.stringify({ aliases: character.aliases, birthday: character.fictionalBirthday, hobbies: character.hobbies, interests: character.interests, likes: character.likes, dislikes: character.dislikes, values: character.values })}`,
     `Style: ${JSON.stringify(style)}`,
     `Use ${sentences} complete sentences. Speech=${style.speech}; use only the explicitly chosen address=${JSON.stringify(style.address)}.`,
     `Traits (0–100): ${JSON.stringify(character.traits)}. Express curiosity and empathy proportionally; ask questions only when useful.`,

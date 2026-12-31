@@ -8,6 +8,22 @@ export const characterSchema = z
     id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
     name: z.string().min(1).max(80),
     background: z.string().max(4000),
+    aliases: z.array(z.string().max(80)).max(20).default([]),
+    fictionalBirthday: z
+      .string()
+      .refine(
+        (value) =>
+          value === '' ||
+          (/^\d{2}-\d{2}$/.test(value) &&
+            !Number.isNaN(Date.parse('2000-' + value + 'T00:00:00Z')) &&
+            new Date('2000-' + value + 'T00:00:00Z').toISOString().slice(5, 10) === value),
+        'Use a valid fictional MM-DD date',
+      )
+      .default(''),
+    hobbies: z.array(z.string().max(80)).max(30).default([]),
+    likes: z.array(z.string().max(80)).max(30).default([]),
+    dislikes: z.array(z.string().max(80)).max(30).default([]),
+    values: z.array(z.string().max(160)).max(20).default([]),
     interests: z.array(z.string().max(80)).max(30),
     conflicts: z.array(z.string().max(200)).max(30),
     traits: z

@@ -53,7 +53,11 @@ export function participationContext(
   const turns = recent(store.list<Turn>('turns'), room, now, cap, 20).filter(
     (turn) => turn.at <= now,
   );
-  const excluded = new Set([...terms(character.name), ...terms(character.id)]);
+  const excluded = new Set([
+    ...terms(character.name),
+    ...terms(character.id),
+    ...character.aliases.flatMap((alias) => [...terms(alias)]),
+  ]);
   const scopedTerms = (text: string) =>
     [...terms(text)].filter((term) => !excluded.has(term)).slice(0, 30);
   const humans = turns.filter((turn) => turn.role === 'user'),
@@ -120,7 +124,7 @@ export function participationContext(
           .join(' '),
       ),
       turns.at(-1)?.role === 'assistant' && /[?？]\s*$/u.test(turns.at(-1)?.text ?? ''),
-      [character.name, character.id],
+      [character.name, character.id, ...character.aliases],
     ),
     scope: {
       roomId: room.id,

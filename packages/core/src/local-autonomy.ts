@@ -38,7 +38,11 @@ export function scoreParticipation(input: AutonomyInput): LocalAssessment {
   if (target.kind === 'human') return ignored(target.reasonCode);
   if (!context.currentTerms.length || ['noise', 'shift'].includes(context.topic.relation))
     return ignored('no_relevant_topic');
-  const excluded = new Set([...terms(character.name), ...terms(character.id)]);
+  const excluded = new Set([
+    ...terms(character.name),
+    ...terms(character.id),
+    ...character.aliases.flatMap((alias) => [...terms(alias)]),
+  ]);
   const interests = new Set(
     character.interests
       .flatMap((interest) => [...terms(interest)])

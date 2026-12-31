@@ -52,7 +52,9 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         })),
     ),
   );
-  app.get('/api/v1/characters', (_req, res) => res.json(store.list<CharacterRecord>('characters')));
+  app.get('/api/v1/characters', (_req, res) =>
+    res.json(store.list<CharacterRecord>('characters').map((c) => chars.get(c.id))),
+  );
   app.post('/api/v1/characters', owner, (req, res) => res.status(201).json(chars.create(req.body)));
   app.patch('/api/v1/characters/:id', owner, (req, res) =>
     res.json(chars.publish(param(req, 'id'), req.body)),
@@ -62,7 +64,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     res.json(
       store
         .list<CharacterRecord & { characterId: string }>('character_revisions')
-        .filter((c) => c.characterId === param(req, 'id')),
+        .filter((c) => c.characterId === param(req, 'id'))
+        .map((c) => chars.revision(c.characterId, c.revision)),
     );
   });
   app.post('/api/v1/characters/:id/clone', owner, (req, res) =>
