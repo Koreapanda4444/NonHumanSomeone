@@ -2,6 +2,8 @@ import {
   exportCharacter,
   reviewCharacter,
   importCharacter,
+  characterChanges,
+  characterDefinition,
 } from '../../../packages/core/src/character-transfer.js';
 import { effectiveSettings } from '../../../packages/core/src/effective-settings.js';
 import { tracked } from './app.js';
@@ -118,26 +120,45 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
   app.post(
     '/api/v1/characters/:id/preview',
     tracked(deps, async (req, res) => {
-      const { text, character } = z
-        .object({ text: z.string().min(1).max(2000), character: characterSchema.optional() })
+      const { text, character, comparisonRevision } = z
+        .object({
+          text: z.string().min(1).max(2000),
+          character: characterSchema.optional(),
+          comparisonRevision: z.number().int().positive().optional(),
+        })
         .strict()
         .parse(req.body);
       const c = character ?? chars.get(param(req, 'id'));
-      const cap = ceiling(
-        c.rating,
-        store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
-        store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)
-          ?.value ?? 0,
-      );
-      if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
-      const output = await engine.provider.generate({
-        system: instructions(c, {}, cap, { text, referenceChars: text.length }),
-        messages: [{ role: 'user', content: text }],
-        maxTokens: 700,
-        signal: deps.signal,
-      });
-      if (!permitted(output.text, cap)) throw new ApiError(400, 'Preview outside content ceiling');
-      res.json({ text: output.text, saved: false });
+      const generate = async (definition: typeof c) => {
+        const cap = ceiling(
+          definition.rating,
+          store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+          store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)
+            ?.value ?? 0,
+        );
+        if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
+        const output = await engine.provider.generate({
+          system: instructions(definition, {}, cap, { text, referenceChars: text.length }),
+          messages: [{ role: 'user', content: text }],
+          maxTokens: 700,
+          signal: deps.signal,
+        });
+        if (!permitted(output.text, cap))
+          throw new ApiError(400, 'Preview outside content ceiling');
+        return output.text;
+      };
+      const selected = comparisonRevision
+        ? chars.revision(param(req, 'id'), comparisonRevision)
+        : undefined;
+      const output = await generate(c);
+      const comparison = selected
+        ? {
+            revision: selected.revision,
+            text: await generate(selected),
+            changes: characterChanges(characterDefinition(selected), characterDefinition(c)),
+          }
+        : undefined;
+      res.json({ text: output, saved: false, ...(comparison ? { comparison } : {}) });
     }),
   );
   app.get('/api/v1/rooms/:id/settings', (req, res) => {

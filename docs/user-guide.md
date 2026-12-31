@@ -46,3 +46,15 @@ responses. Stock definitions never overwrite an existing saved character or
 user revision. Character assignment starts a separate conversation segment
 when the identity changes; personal memories remain scoped to that character.
 Names and aliases describe profiles and never act as bot-call triggers.
+
+The character editor includes all twelve traits, fictional profiles, optional
+expressions, avoided words, reply habits, scenario-tagged examples and
+presentation choices. Version comparison covers every definition field.
+“같은 질문으로 두 버전 비교” runs the same synthetic question against the draft
+and selected saved revision, without conversation, memory or temporary-state
+writes. Each preview consumes the configured provider's ordinary call quota.
+
+Character JSON export uses `nhs.character` format version 1. Import first shows
+changes, then applies a reviewed revision atomically. Concurrent edits require
+a new review. Exports include no account, conversation, memory or credentials;
+local profile-file references are removed because they are installation-specific.

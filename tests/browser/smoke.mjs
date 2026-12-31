@@ -71,6 +71,8 @@ try {
     throw Error('Attachment read failed');
   await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
+  await expect(page.getByLabel(/솔직함 ·/)).toBeVisible();
+  await page.getByLabel('별명 · 쉼표로 구분', { exact: true }).fill('브라우저 별명');
   await page.getByRole('button', { name: '미리보기', exact: true }).click();
   await expect(page.locator('.preview-response')).toContainText('모의');
   const interests = page.getByLabel('관심사 · 쉼표로 구분', { exact: true });
@@ -82,6 +84,10 @@ try {
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await expect(interests).toHaveValue('게임, 피아노');
   await page.getByLabel('이전 버전 비교').selectOption('1');
+  await expect(page.getByLabel('별명 · 쉼표로 구분', { exact: true })).toHaveValue('브라우저 별명');
+  await expect(page.locator('.editor table')).toContainText('presentation');
+  await page.getByRole('button', { name: '같은 질문으로 두 버전 비교', exact: true }).click();
+  await expect(page.locator('.preview-response')).toHaveCount(2);
   await page.getByRole('button', { name: '이 버전을 새 버전으로 복원', exact: true }).click();
   await expect(page.getByRole('heading', { name: '캐릭터 편집', exact: true })).toHaveCount(0);
 

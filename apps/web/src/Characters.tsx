@@ -90,6 +90,7 @@ export function CharactersPage({
     [revisions, setRevisions] = useState<Record[]>([]),
     [compare, setCompare] = useState<Record>(),
     [preview, setPreview] = useState(''),
+    [comparisonPreview, setComparisonPreview] = useState(''),
     [question, setQuestion] = useState('오늘은 무엇을 해볼까?'),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
@@ -144,17 +145,22 @@ export function CharactersPage({
       setDraft(undefined);
     }
   }
-  async function sample() {
+  async function sample(compareBoth = false) {
     if (!draft) return;
     setBusy(true);
     setError('');
     try {
-      const result = await api<{ text: string }>(
+      const result = await api<{ text: string; comparison?: { text: string } }>(
         '/characters/' + (draft.id || 'heesu') + '/preview',
         'POST',
-        { text: question, character: draft },
+        {
+          text: question,
+          character: draft,
+          ...(compareBoth && compare ? { comparisonRevision: compare.revision } : {}),
+        },
       );
       setPreview(result.text);
+      setComparisonPreview(result.comparison?.text ?? '');
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -722,6 +728,12 @@ export function CharactersPage({
               </label>
               {compare && (
                 <>
+                  <button disabled={busy} onClick={() => void sample(true)}>
+                    같은 질문으로 두 버전 비교
+                  </button>
+                  {comparisonPreview && (
+                    <div className="preview-response">선택한 버전: {comparisonPreview}</div>
+                  )}
                   <table>
                     <thead>
                       <tr>
@@ -731,9 +743,7 @@ export function CharactersPage({
                       </tr>
                     </thead>
                     <tbody>
-                      {(
-                        ['name', 'background', 'traits', 'style', 'rating', 'examples'] as const
-                      ).map((key) => (
+                      {(Object.keys(draft) as (keyof Character)[]).map((key) => (
                         <tr key={key}>
                           <th>{key}</th>
                           <td>
