@@ -17,6 +17,8 @@ export interface ParticipationContext {
     speakerId: string;
     text: string;
     at: number;
+    replyAuthorId?: string;
+    mentionTargets?: string[];
   }[];
   recentSpeakers: string[];
   elapsedSinceHumanMs: number | null;
@@ -59,6 +61,21 @@ export function participationContext(
     speakerId: turn.actorId ?? turn.senderId,
     text: turn.text.slice(0, 2000),
     at: turn.at,
+    ...(() => {
+      const original = store.get<{ id: string; event: IncomingEvent }>(
+        'inbox',
+        turn.sourceEventId,
+      )?.event;
+      if (
+        !original ||
+        original.platform !== room.platform ||
+        original.accountId !== room.accountId ||
+        original.roomId !== (room.externalRoomId ?? room.id) ||
+        (original.threadId ?? '') !== (room.threadId ?? '')
+      )
+        return {};
+      return { replyAuthorId: original.replyAuthorId, mentionTargets: original.mentionTargets };
+    })(),
   }));
   let budget = 6000;
   const bounded = history

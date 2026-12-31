@@ -15,7 +15,8 @@ import {
 } from './types.js';
 import type { Repository, Room } from './ports.js';
 import { ProgressEvents } from './progress.js';
-import { decide, relatedFollowup } from './decision.js';
+import { decide, relatedFollowup, directedToBot } from './decision.js';
+import { conversationTarget } from './conversation-target.js';
 import { StateService } from './state.js';
 import { SummaryService } from './summaries.js';
 import { budgetHistory } from './search.js';
@@ -381,21 +382,25 @@ export class Engine {
           effective.participation.mode === 'AUTO' &&
           automaticAllowed &&
           !e.direct &&
-          !e.mentioned &&
-          !e.replyToBot &&
+          !directedToBot(e) &&
           !imageFollowup &&
           !e.bot &&
           !e.otherTarget &&
           ['message', 'audio'].includes(e.kind)
         ) {
           try {
-            autoDecision = await this.options.autonomy?.evaluate({
+            const input = {
               event: e,
               room,
               character,
               now: at,
               context: participationContext(this.store, e, room, character, at, cap),
-            });
+            };
+            const target = conversationTarget(input);
+            autoDecision =
+              target.kind === 'human'
+                ? { action: 'ignore', reasonCode: target.reasonCode }
+                : await this.options.autonomy?.evaluate(input);
           } catch {
             /* Conservative silence, no provider fallback. */
           }
@@ -446,8 +451,7 @@ export class Engine {
           policyVersion: room.policyVersion,
           permissionVersion,
           participationKind: (e.direct ||
-          e.mentioned ||
-          e.replyToBot ||
+          directedToBot(e) ||
           (imageFollowup && imageFollowup.action !== 'other')
             ? 'direct'
             : 'automatic') as 'direct' | 'automatic',

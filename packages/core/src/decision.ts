@@ -1,6 +1,12 @@
 import type { IncomingEvent, Decision } from './types.js';
 import type { Turn } from './engine.js';
 import type { ParticipationMode } from './participation-modes.js';
+export const directedToBot = (event: IncomingEvent) =>
+  Boolean(
+    event.mentioned ||
+    event.mentionTargets?.includes(event.accountId) ||
+    (event.replyAuthorId ? event.replyAuthorId === event.accountId : event.replyToBot),
+  );
 /** Narrow continuation evidence; names and mere temporal proximity are never signals. */
 export function relatedFollowup(event: IncomingEvent, turns: Turn[], actorId: string, now: number) {
   if (event.otherTarget || event.bot || event.direct || event.mentioned || event.replyToBot)
@@ -44,7 +50,7 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
   if (p.mode === 'OFF') return { action: 'ignore', reasonCode: 'mode_off' };
   if (p.mode === 'ALWAYS' && !e.text.trim() && !e.attachments.length)
     return { action: 'ignore', reasonCode: 'empty_input' };
-  const addressed = e.mentioned || e.replyToBot || p.imageConfirmation;
+  const addressed = directedToBot(e) || p.imageConfirmation;
   if (p.automaticAllowed === false && !addressed && !e.direct)
     return { action: 'ignore', reasonCode: 'personal_opt_out' };
   if (p.mode === 'AUTO' && !addressed && !e.direct)
@@ -59,7 +65,7 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
     !(p.mode === 'CONVERSATION' && p.conversationContinuation)
   )
     return { action: 'ignore', reasonCode: 'direct_call_required' };
-  const direct = e.direct || e.mentioned || e.replyToBot || p.imageConfirmation;
+  const direct = e.direct || addressed;
   const always = p.mode === 'ALWAYS';
   const continuation =
     p.mode === 'CONVERSATION'
