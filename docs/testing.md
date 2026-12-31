@@ -37,3 +37,11 @@ Web은 로컬 기동 성공과 인터넷 배포 성공을 구분한다. Discord�
 각 외부 공급자는 공급자·모델·목적별로 설정하고 최소 입력으로 결과·사용량을 확인한다. 하나가 실패해도 다른 공급자로 개인 내용을 자동 재전송하지 않는다. S3는 실제 버킷의 비공개 ACL·저장·읽기·삭제·네트워크 오류를 별도로 확인한다. Docker·systemd·공개 DNS와 TLS도 실제 호스트에서 별도 점검한다.
 
 운영자는 실행 버전·커밋·환경·명령·결과를 개인 기록에 보존하고, **실제 성공·모의 통과·미검증·실패**를 플랫폼별로 구분한다. 내부 검증 보고서·비밀 설정·대화 본문은 이 공개 저장소에 추가하지 않는다. GitHub Actions의 현재 커밋 결과를 함께 확인하며 이전 커밋의 녹색 상태를 새 버전의 근거로 삼지 않는다.
+
+Participation replay includes 85 fixed combinations of the five modes and
+17 synthetic multi-person scenarios through DiscordAdapter and NHS Engine. It
+checks real mock-provider call counts, delivered messages, duplicate input,
+actual bot IDs, human reply targets, name-only input, topic changes and personal
+refusal. Unexpected intervention and missed expected responses are counted
+separately. This is a deterministic contract evaluation, not a measurement of
+live model quality or a real Discord-account integration result.
