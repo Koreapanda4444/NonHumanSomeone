@@ -11,6 +11,9 @@ import type { Character } from './characters.js';
 export interface InteractionState {
   id: string;
   emotions?: EmotionVector;
+  roomId?: string;
+  characterId?: string;
+  segment?: string;
   calm: number;
   energy: number;
   focus: number;
@@ -51,12 +54,18 @@ export class StateService {
         now,
         baseline,
       ),
+      roomId: room.id,
+      characterId: room.characterId,
+      segment: room.segment,
       emotions: decayEmotions(
         emotionSchema.parse(existing?.emotions ?? {}),
         existing?.updatedAt ?? now,
         now,
       ),
     };
+  }
+  reset(room: Room) {
+    this.store.remove('interaction_states', stateKey(room));
   }
   event(room: Room, character: Character, now: number, text: string, logicalEventId: string) {
     return this.store.transaction(() => {

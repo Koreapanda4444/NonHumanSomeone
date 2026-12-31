@@ -302,6 +302,40 @@ export class Engine {
       });
     }
   }
+  readState(roomId: string) {
+    const worker = this.temporary.get(roomId) ?? this,
+      room = worker.store.get<Room>('rooms', roomId);
+    if (!room) throw Error('Room not found');
+    const c = new CharacterCatalog(worker.store).revision(room.characterId, room.revision),
+      state = new StateService(worker.store).read(room, c, this.clock.now());
+    return {
+      characterId: room.characterId,
+      segment: room.segment,
+      emotions: state.emotions,
+      calm: state.calm,
+      energy: state.energy,
+      focus: state.focus,
+      updatedAt: state.updatedAt,
+    };
+  }
+  resetState(roomId: string) {
+    const room = this.store.get<Room>('rooms', roomId);
+    if (!room) throw Error('Room not found');
+    const worker = this.temporary.get(roomId) ?? this;
+    this.store.transaction(() => {
+      new StateService(worker.store).reset(room);
+      const next = { ...room, policyVersion: room.policyVersion + 1 };
+      this.store.put('rooms', next);
+      worker.store.put('rooms', next);
+    });
+    for (const engine of new Set([this, worker])) {
+      engine.conversations.clearRoom(roomId);
+      for (const [id, controller] of engine.controllers)
+        if (engine.findTurn(id)?.roomId === roomId) controller.abort();
+      engine.outbox.cancel((r) => engine.findTurn(r.payloadRef)?.roomId === roomId);
+    }
+    return this.readState(roomId);
+  }
   cancel(id: string, actorId: string): void {
     const source = id.endsWith(':assistant') ? id.slice(0, -10) : id;
     const record = this.store.get<InboxRecord>('inbox', source);

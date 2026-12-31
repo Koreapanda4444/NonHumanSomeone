@@ -15,6 +15,7 @@ export function deleteRoom(store: Repository, room: Room, now: number) {
       'segments',
       'bindings',
       'interaction_states',
+      'settings',
     ] as Table[]) {
       for (const row of store.list<{
         id: string;
@@ -29,7 +30,13 @@ export function deleteRoom(store: Repository, room: Room, now: number) {
         try {
           scopeRoom = JSON.parse(row.scopeId ?? '[]')[2] ?? '';
         } catch {}
+        let legacyStateRoom = '';
+        if (table === 'interaction_states')
+          try {
+            legacyStateRoom = JSON.parse(row.id)[0] ?? '';
+          } catch {}
         if (
+          legacyStateRoom === room.id ||
           row.roomId === room.id ||
           scopeRoom === room.id ||
           row.event?.roomId === room.id ||

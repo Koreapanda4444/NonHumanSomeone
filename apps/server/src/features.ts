@@ -165,6 +165,15 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       res.json({ text: output, saved: false, ...(comparison ? { comparison } : {}) });
     }),
   );
+  app.get('/api/v1/rooms/:id/state', (req, res) => {
+    const room = roomAccess(deps, req);
+    res.json(engine.readState(room.id));
+  });
+  app.post('/api/v1/rooms/:id/state/reset', (req, res) => {
+    z.object({}).strict().parse(req.body);
+    const room = roomAccess(deps, req, undefined, true);
+    res.json(engine.resetState(room.id));
+  });
   app.get('/api/v1/rooms/:id/settings', (req, res) => {
     const room = roomAccess(deps, req);
     res.json({

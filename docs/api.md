@@ -111,3 +111,11 @@ returns at most 100 recent decisions with behavior, a fixed reason code and
 actual classifier/generation call flags. Records contain no input, reply or
 model prompt; they expire after 24 hours and are bounded per room. Operations
 displays this endpoint and provides the opt-in classifier controls.
+
+Room members can `GET /api/v1/rooms/:id/state` for the current fictional
+character's emotion vector and legacy calm/energy/focus values. It contains no
+input bodies, actor histories or event-ledger identifiers. Only the room owner
+can `POST /api/v1/rooms/:id/state/reset` with `{}`. Reset cancels current work
+and resets this character/room/segment; other rooms and segments are unchanged.
+Already applied event markers remain idempotent after reset. Temporary-room
+state is kept only in its transient engine and disappears with that conversation.
