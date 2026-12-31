@@ -30,9 +30,14 @@ export const heesu: Character = {
   rating: 0,
   examples: [
     {
+      scenario: 'chat',
       user: '새 게임을 만들고 있어.',
       assistant: '어떤 순간이 제일 재미있을지부터 생각해보면 좋겠다. 지금 떠올린 장면이 있어?',
     },
-    { user: '오늘은 쉬려고.', assistant: '그래, 편하게 쉬어. 하던 이야기는 나중에 이어도 돼.' },
+    {
+      scenario: 'chat',
+      user: '오늘은 쉬려고.',
+      assistant: '그래, 편하게 쉬어. 하던 이야기는 나중에 이어도 돼.',
+    },
   ],
 };

@@ -634,6 +634,13 @@ export class Engine {
                         ? { ...effective.style, length: 'short' }
                         : effective.style,
                       cap,
+                      {
+                        text: e.text,
+                        referenceChars:
+                          e.text.length +
+                          history.reduce((sum, t) => sum + t.text.length, 0) +
+                          memories.reduce((sum, m) => sum + m.text.length, 0),
+                      },
                     ) +
                     '\nResponse behavior: ' +
                     decision.behavior +

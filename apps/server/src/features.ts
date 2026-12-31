@@ -107,7 +107,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       );
       if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
       const output = await engine.provider.generate({
-        system: instructions(c, {}, cap),
+        system: instructions(c, {}, cap, { text, referenceChars: text.length }),
         messages: [{ role: 'user', content: text }],
         maxTokens: 700,
         signal: deps.signal,

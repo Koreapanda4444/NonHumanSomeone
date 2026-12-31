@@ -458,6 +458,31 @@ export function CharactersPage({
             {draft.examples.map((sample, i) => (
               <div className="form-grid card" key={i}>
                 <label>
+                  상황
+                  <select
+                    value={sample.scenario}
+                    onChange={(e) =>
+                      update(
+                        'examples',
+                        draft.examples.map((x, j) =>
+                          j === i
+                            ? {
+                                ...x,
+                                scenario: e.target
+                                  .value as Character['examples'][number]['scenario'],
+                              }
+                            : x,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="greeting">인사</option>
+                    <option value="chat">잡담</option>
+                    <option value="question">질문</option>
+                    <option value="serious">진지한 대화</option>
+                  </select>
+                </label>
+                <label>
                   사용자
                   <input
                     value={sample.user}
@@ -498,7 +523,12 @@ export function CharactersPage({
               </div>
             ))}
             <button
-              onClick={() => update('examples', [...draft.examples, { user: '', assistant: '' }])}
+              onClick={() =>
+                update('examples', [
+                  ...draft.examples,
+                  { scenario: 'chat', user: '', assistant: '' },
+                ])
+              }
             >
               예시 추가
             </button>

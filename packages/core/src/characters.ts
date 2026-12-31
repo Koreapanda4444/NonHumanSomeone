@@ -64,7 +64,15 @@ export const characterSchema = z
       .default({ expressions: [], avoid: [], replyHabits: [] }),
     rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]).default(0),
     examples: z
-      .array(z.object({ user: z.string().max(1000), assistant: z.string().max(1000) }))
+      .array(
+        z
+          .object({
+            scenario: z.enum(['greeting', 'chat', 'question', 'serious']).default('chat'),
+            user: z.string().max(1000),
+            assistant: z.string().max(1000),
+          })
+          .strict(),
+      )
       .max(20),
   })
   .strict();
