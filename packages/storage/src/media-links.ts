@@ -31,6 +31,13 @@ export class MediaLinks {
     this.media.store.put('settings', share);
     return `${this.baseUrl.replace(/\/$/, '')}/media/${encodeURIComponent(id)}/${token}`;
   }
+  revoke(actorId: string, mediaId: string, url: string) {
+    const token = new URL(url).pathname.split('/').at(-1)!;
+    const id = 'media-share:' + digest(token),
+      share = this.media.store.get<Share>('settings', id);
+    if (share?.ownerId === actorId && share.mediaId === mediaId)
+      this.media.store.remove('settings', id);
+  }
   private resolve(id: string, token: string) {
     const s = this.media.store.get<Share>('settings', 'media-share:' + digest(token));
     if (

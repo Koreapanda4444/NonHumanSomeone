@@ -16,7 +16,8 @@ import type { Fetch } from '../../../packages/providers/src/http.js';
 export function configureImages(
   engine: Engine,
   media: MediaService,
-  instagramImages: boolean,
+  instagramImages:
+    boolean | ((event: import('../../../packages/core/src/types.js').IncomingEvent) => boolean),
   env: NodeJS.ProcessEnv = process.env,
   transport?: Fetch,
 ) {
@@ -148,16 +149,19 @@ export function configureImages(
       return controller.management!.read();
     },
   };
-  engine.options.image = (event, room, signal, job) =>
-    controller.handle({
+  engine.options.image = (event, room, signal, job) => {
+    const supported = () =>
+      event.platform !== 'instagram' ||
+      (typeof instagramImages === 'function' ? instagramImages(event) : instagramImages);
+    return controller.handle({
       actorId: actorFor(engine.store, event),
       room,
       text: event.text,
       confirmed: event.imageConfirmed,
       platform: event.platform,
       signal,
-      job,
-      deliverySupported: event.platform !== 'instagram' || instagramImages,
+      job: job ? { ...job, allowed: () => supported() && (job.allowed?.() ?? true) } : undefined,
+      deliverySupported: supported(),
       cap: ceiling(
         room.rating,
         new CharacterCatalog(engine.store).revision(room.characterId, room.revision).rating,
@@ -168,6 +172,7 @@ export function configureImages(
         )?.value ?? 0,
       ),
     });
+  };
   engine.options.reaction = (event, actor, room) =>
     new Reactions(engine.store).choose(actor, room, event.platform, event.eventId, (id, kind) => {
       try {

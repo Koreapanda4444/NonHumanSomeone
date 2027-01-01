@@ -14,3 +14,11 @@ Official references checked during implementation (2027-01-01):
 - [Meta messaging policy and standard window](https://developers.facebook.com/docs/messenger-platform/send-messages/)
 - [Meta maintained Instagram messaging examples](https://github.com/fbsamples/messenger-platform-samples/blob/main/postman/instagram-platform-api.postman_collection.json)
 - [Instagram messaging changelog](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/changelog)
+
+## Images
+
+Incoming image bytes are fetched only from allowed official HTTPS media hosts with size, format, expiry and room-permission checks. An inbound download failure is reported as an attachment failure; it does not establish that outbound images are unsupported.
+
+Image generation requires a configured receiving-account client, enabled platform, media storage, an HTTPS public media base URL, an explicitly declared `INSTAGRAM_IMAGES_VERIFIED=true`, and an open response window. The declaration is an operator setting, not evidence of a completed live test. Unsupported destinations are rejected before any paid image request. Eligibility is checked again after generation so a late result cannot create a file or be sent after support is withdrawn.
+
+Outbound images use a short-lived, scoped URL and the official image attachment payload. Cancelling during an HTTP send aborts the request and revokes its pending URL; successful chunks are not resent. A request already accepted by Meta cannot be recalled by NHS, so an interrupted request remains unconfirmed rather than being retried automatically. Actual Meta download timing and account image permissions require a designated live test.

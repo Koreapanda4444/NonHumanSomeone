@@ -35,42 +35,104 @@ export class InstagramAdapter {
     this.mediaLinks = links;
     this.imageVerified = verified;
   }
+  imageStatus(event: IncomingEvent) {
+    const reason = this.engine.isStopping
+      ? 'stopping'
+      : !this.webhook.enabled()
+        ? 'platform_disabled'
+        : !this.clients.has(event.accountId)
+          ? 'receiving_account_unconfigured'
+          : !this.media
+            ? 'receive_storage_unconfigured'
+            : !this.mediaLinks
+              ? 'public_media_url_unconfigured'
+              : !this.imageVerified
+                ? 'send_permission_unverified'
+                : this.engine.clock.now() - this.webhook.lastInboundAt(event) >= 86400000
+                  ? 'response_window_expired'
+                  : undefined;
+    return {
+      receive: this.media ? 'configured' : 'unconfigured',
+      send: reason ? 'unavailable' : 'configured',
+      reason,
+    };
+  }
+  canSendImages(event: IncomingEvent) {
+    return this.imageStatus(event).send === 'configured';
+  }
   async sendImages(event: IncomingEvent, turn: Turn) {
-    if (!this.media || !this.mediaLinks || !this.imageVerified)
-      throw Error('Instagram images unverified');
-    const client = this.clients.get(event.accountId);
-    if (!client) throw Error('Unknown receiving account');
+    if (!this.canSendImages(event))
+      throw new DeliveryCancelled('Instagram image destination unavailable');
+    const client = this.clients.get(event.accountId)!,
+      actor = actorFor(this.engine.store, event);
     let remoteId = '';
     for (const [index, mediaId] of (turn.attachmentIds ?? []).entries()) {
-      const url = this.mediaLinks.issue(actorFor(this.engine.store, event), mediaId);
       const id = turn.id + ':image:' + index;
-      this.engine.outbox.enqueue(
-        {
-          actionId: id,
-          sourceEventId: eventKey(event),
-          destination: { platform: 'instagram', accountId: event.accountId, roomId: event.roomId },
-          kind: 'image',
-          payloadRef: turn.id,
-          policyVersion: turn.policyVersion ?? 1,
-        },
-        mediaId,
-      );
-      const result = await this.engine.outbox.dispatch(
+      const existing = this.engine.store.get<import('../../../core/src/outbox.js').OutboxRecord>(
+        'outbox',
         id,
-        () =>
-          client.sendImage(
-            event.senderId,
-            url,
-            this.webhook.lastInboundAt(event),
-            this.engine.clock.now(),
-          ),
-        () => this.webhook.enabled() && this.engine.deliveryAllowed(turn),
       );
-      if (result.status !== 'sent')
-        throw result.status === 'cancelled'
-          ? new DeliveryCancelled('Revoked')
-          : Error('Image unconfirmed');
-      remoteId = result.remoteId ?? remoteId;
+      if (existing?.status === 'sent') {
+        remoteId = existing.remoteId ?? remoteId;
+        continue;
+      }
+      if (!this.engine.deliveryAllowed(turn) || !this.canSendImages(event))
+        throw new DeliveryCancelled('Image revoked');
+      // Read verifies current ownership, room permission and expiry before publishing a short link.
+      await this.media!.read(actor, mediaId);
+      const url = this.mediaLinks!.issue(actor, mediaId),
+        abort = new AbortController();
+      const allowed = () => this.canSendImages(event) && this.engine.deliveryAllowed(turn);
+      const check = () => {
+        if (!allowed()) abort.abort();
+      };
+      const unsubscribe = this.engine.progress.subscribe((p) => {
+        if (p.turnId === turn.id) check();
+      });
+      const timer = setInterval(check, 50);
+      timer.unref();
+      try {
+        this.engine.outbox.enqueue(
+          {
+            actionId: id,
+            sourceEventId: eventKey(event),
+            destination: {
+              platform: 'instagram',
+              accountId: event.accountId,
+              roomId: event.roomId,
+            },
+            kind: 'image',
+            payloadRef: turn.id,
+            policyVersion: turn.policyVersion ?? 1,
+          },
+          mediaId,
+        );
+        const result = await this.engine.outbox.dispatch(
+          id,
+          () =>
+            client.sendImage(
+              event.senderId,
+              url,
+              this.webhook.lastInboundAt(event),
+              this.engine.clock.now(),
+              abort.signal,
+            ),
+          allowed,
+        );
+        if (result.status !== 'sent' || !allowed()) {
+          this.mediaLinks!.revoke(actor, mediaId, url);
+          throw result.status === 'cancelled' || abort.signal.aborted
+            ? new DeliveryCancelled('Image revoked')
+            : Error('Image delivery unconfirmed');
+        }
+        remoteId = result.remoteId ?? remoteId;
+      } catch (error) {
+        this.mediaLinks!.revoke(actor, mediaId, url);
+        throw error;
+      } finally {
+        clearInterval(timer);
+        unsubscribe();
+      }
     }
     return remoteId;
   }

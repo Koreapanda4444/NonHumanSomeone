@@ -166,8 +166,12 @@ export async function start() {
       ? new MediaLinks(media, process.env.PUBLIC_MEDIA_BASE_URL)
       : undefined;
     const instagramImages = Boolean(mediaLinks && process.env.INSTAGRAM_IMAGES_VERIFIED === 'true');
-    const images = configureImages(engine, media, instagramImages);
     if (instagramAdapter) instagramAdapter.attachMedia(media, mediaLinks, instagramImages);
+    const images = configureImages(
+      engine,
+      media,
+      (event) => instagramAdapter?.canSendImages(event) ?? false,
+    );
     const speechEnabled = process.env.VOICE_ENABLED === 'true';
     if (!store.get('settings', 'voice-enabled'))
       store.put('settings', { id: 'voice-enabled', value: speechEnabled });
