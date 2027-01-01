@@ -1,0 +1,777 @@
+{
+  "version": "0.1.0",
+  "commit": "fabb8b512610ce8b1b813c6862f2b36be53dc5d3",
+  "runtimeTests": 153,
+  "registrations": [
+    {
+      "file": "tests/admin-api.test.ts",
+      "register": "test",
+      "name": "'C32 owner diagnostics expose categories and usage without private payloads or credentials'"
+    },
+    {
+      "file": "tests/attachments-api.test.ts",
+      "register": "test",
+      "name": "'C52 authorized file inputs reach the model and generated images become protected Web attachments'"
+    },
+    {
+      "file": "tests/auth.test.ts",
+      "register": "test",
+      "name": "'C28 one-time owner setup invites sessions and role checks resist replay and expiration'"
+    },
+    {
+      "file": "tests/backup.test.ts",
+      "register": "test",
+      "name": "'C57 restoring an older snapshot reapplies later deletion unlink expiry and transport shutdown'"
+    },
+    {
+      "file": "tests/backup.test.ts",
+      "register": "test",
+      "name": "'C57 seven-day retention removes only recognized expired backup directories'"
+    },
+    {
+      "file": "tests/backup.test.ts",
+      "register": "test",
+      "name": "'C57 access revocation survives a physical storage cleanup failure'"
+    },
+    {
+      "file": "tests/bindings.test.ts",
+      "register": "test",
+      "name": "'C17 revisions preserve same-character memory but switching identity opens an isolated segment'"
+    },
+    {
+      "file": "tests/bursts.test.ts",
+      "register": "test",
+      "name": "'C26 bursts combine only same sender room and reply target; shutdown resolves pending input'"
+    },
+    {
+      "file": "tests/cancel.test.ts",
+      "register": "test",
+      "name": "'C26 cancellation aborts in-flight generation and prevents later delivery'"
+    },
+    {
+      "file": "tests/character-preview.test.ts",
+      "register": "test",
+      "name": "'C42 unsaved preview and revision restoration leave conversation state independent'"
+    },
+    {
+      "file": "tests/characters.test.ts",
+      "register": "test",
+      "name": "'C14 Heesu has six bounded traits synthetic examples and one stable identity'"
+    },
+    {
+      "file": "tests/chat-api.test.ts",
+      "register": "test",
+      "name": "'C41 regeneration remains a distinct version and progress replay withholds unchecked content'"
+    },
+    {
+      "file": "tests/console.test.ts",
+      "register": "test",
+      "name": "'C08a console accepts piped text without an IPC socket'"
+    },
+    {
+      "file": "tests/decision.test.ts",
+      "register": "test",
+      "name": "'C25 other people bot loops paused channels and uninvited chat incur no generation'"
+    },
+    {
+      "file": "tests/deletion.test.ts",
+      "register": "test",
+      "name": "'C23 correction removes original source and dependent summaries; deleting replacement prevents revival'"
+    },
+    {
+      "file": "tests/discord-commands.test.ts",
+      "register": "test",
+      "name": "'C35 prefix and slash share validation privileges and settings without model calls'"
+    },
+    {
+      "file": "tests/discord-context.test.ts",
+      "register": "test",
+      "name": "'C34 three speakers share a channel context while each thread stays separate'"
+    },
+    {
+      "file": "tests/discord-delivery.test.ts",
+      "register": "test",
+      "name": "'C37 Unicode chunks preserve text and deleted-reference fallback is narrowly scoped'"
+    },
+    {
+      "file": "tests/discord-delivery.test.ts",
+      "register": "test",
+      "name": "'C37 partial failure never resends successful or uncertain chunks'"
+    },
+    {
+      "file": "tests/discord-settings.test.ts",
+      "register": "test",
+      "name": "'C36 persisted per-guild pause allows admin resume and never changes another guild'"
+    },
+    {
+      "file": "tests/discord-sharing.test.ts",
+      "register": "test",
+      "name": "'C38 linked Discord DM recalls only granted facts and public channels never see them'"
+    },
+    {
+      "file": "tests/discord.test.ts",
+      "register": "test",
+      "name": "'C33 Discord only responds to allowed DM users and mentions in allowed guild channels'"
+    },
+    {
+      "file": "tests/engine.test.ts",
+      "register": "test",
+      "name": "'C08 first mock input persists speaker and validated reply without a token'"
+    },
+    {
+      "file": "tests/events.test.ts",
+      "register": "test",
+      "name": "'C05 three platform events share validated contracts and receiving accounts stay distinct'"
+    },
+    {
+      "file": "tests/features-api.test.ts",
+      "register": "test",
+      "name": "'C30 feature APIs isolate memory approval character editing and schedule ownership'"
+    },
+    {
+      "file": "tests/gemini.test.ts",
+      "register": "test",
+      "name": "'C11 Gemini preserves roles and context order and excludes thought parts'"
+    },
+    {
+      "file": "tests/governance.test.ts",
+      "register": "test",
+      "name": "'C13 transient retries and empty repair share a three-call ceiling'"
+    },
+    {
+      "file": "tests/governance.test.ts",
+      "register": "test",
+      "name": "'C13 billing stops immediately and concurrent work cannot exceed daily reservations'"
+    },
+    {
+      "file": "tests/history.test.ts",
+      "register": "test",
+      "name": "'C19 temporary turns and inbound payloads never enter persistent storage and clear on session end'"
+    },
+    {
+      "file": "tests/history.test.ts",
+      "register": "test",
+      "name": "'C19 exact expiry boundary excludes old turns from the next provider input'"
+    },
+    {
+      "file": "tests/images.test.ts",
+      "register": "test",
+      "name": "'C51 image intent ambiguity unsupported delivery and disabled settings never charge a provider'"
+    },
+    {
+      "file": "tests/images.test.ts",
+      "register": "test",
+      "name": "'C51 image adapters use independent OpenAI and Gemini endpoint payloads and bounded inline bytes'"
+    },
+    {
+      "file": "tests/inbox.test.ts",
+      "register": "test",
+      "name": "'C07 duplicate events ten times process once and room sequence survives a new inbox'"
+    },
+    {
+      "file": "tests/instagram-adapter.test.ts",
+      "register": "test",
+      "name": "'C47 receiving accounts with the same sender stay distinct; retries and echoes produce no duplicate replies'"
+    },
+    {
+      "file": "tests/instagram-links.test.ts",
+      "register": "test",
+      "name": "'C48 signed DM proof links Instagram without default sharing and revocation excludes derived history'"
+    },
+    {
+      "file": "tests/instagram-probe.test.ts",
+      "register": "test",
+      "name": "'C49 default Instagram diagnostic proves a mock round trip and labels live checks unverified'"
+    },
+    {
+      "file": "tests/instagram-webhook.test.ts",
+      "register": "test",
+      "name": "'C46 signatures are mandatory and valid events persist once before processing'"
+    },
+    {
+      "file": "tests/lifecycle.test.ts",
+      "register": "test",
+      "name": "'C04 mock starts without secrets; invalid settings fail and partial adapters are isolated'"
+    },
+    {
+      "file": "tests/lifecycle.test.ts",
+      "register": "test",
+      "name": "'C04 shutdown aborts pending work and closes dependencies'"
+    },
+    {
+      "file": "tests/links.test.ts",
+      "register": "test",
+      "name": "'C31 DM proof then web confirmation links identities without sharing and revocation denies immediately'"
+    },
+    {
+      "file": "tests/media-links.test.ts",
+      "register": "test",
+      "name": "'C52 scoped public media tokens expire and permission revocation immediately invalidates them'"
+    },
+    {
+      "file": "tests/media.test.ts",
+      "register": "test",
+      "name": "'C50 local media enforces owner expiry type and temporary memory-only storage'"
+    },
+    {
+      "file": "tests/memory-api.test.ts",
+      "register": "test",
+      "name": "'C43 memory correction updates source metadata and deletion removes recall candidates'"
+    },
+    {
+      "file": "tests/memory.test.ts",
+      "register": "test",
+      "name": "'C20 unapproved inferences remain candidates and explicit facts retain source provenance'"
+    },
+    {
+      "file": "tests/migration.test.ts",
+      "register": "test",
+      "name": "'C56 opt-in import previews counts preserves source and is idempotent without auto-merging public history'"
+    },
+    {
+      "file": "tests/openai.test.ts",
+      "register": "test",
+      "name": "'C10 OpenAI Responses contract extracts only text and never stores remote conversation state'"
+    },
+    {
+      "file": "tests/openai.test.ts",
+      "register": "test",
+      "name": "'C10 empty response cancellation and sanitized provider errors preserve contracts'"
+    },
+    {
+      "file": "tests/openrouter.test.ts",
+      "register": "test",
+      "name": "'C12 OpenRouter sends only its own credential to the fixed endpoint'"
+    },
+    {
+      "file": "tests/operations.test.ts",
+      "register": "test",
+      "name": "'C58 one data writer, real HTTP readiness, graceful close and same-data restart'"
+    },
+    {
+      "file": "tests/operations.test.ts",
+      "register": "test",
+      "name": "'C58 cutover and rollback never overlap; an unconfirmed stop prevents the new sender'"
+    },
+    {
+      "file": "tests/outbox.test.ts",
+      "register": "test",
+      "name": "'C09 interrupted delivery becomes unknown and is never sent automatically'"
+    },
+    {
+      "file": "tests/outbox.test.ts",
+      "register": "test",
+      "name": "'C09 network ambiguity and permission revocation are distinct'"
+    },
+    {
+      "file": "tests/platforms.test.ts",
+      "register": "test",
+      "name": "'C45 one platform startup failure and stop never disables the other platform'"
+    },
+    {
+      "file": "tests/policy.test.ts",
+      "register": "test",
+      "name": "'C16 missing unknown and reserved classifications default to all ages'"
+    },
+    {
+      "file": "tests/policy.test.ts",
+      "register": "test",
+      "name": "'C16 input and output gates stop delivery and unapproved model text never reaches history'"
+    },
+    {
+      "file": "tests/revocation.test.ts",
+      "register": "test",
+      "name": "'C44 permission revocation during generation cancels the pending shared result'"
+    },
+    {
+      "file": "tests/room-delete.test.ts",
+      "register": "test",
+      "name": "'C40 deleting an owned room removes dependent data and records restore tombstones'"
+    },
+    {
+      "file": "tests/rooms-api.test.ts",
+      "register": "test",
+      "name": "'C29 authenticated HTTP rooms messages and replay isolate users and request IDs'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "test",
+      "name": "`${id} [${disposition}] ${contract}`"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R01'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R02'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R03'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R04'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R05'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R06'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R07'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R08'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R09'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R10'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R11'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R12'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R13'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R14'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R15'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R16'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R17'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R18'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R19'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R20'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R21'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R22'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R23'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R24'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R25'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R26'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R27'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R28'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R29'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R30'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R31'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R32'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R33'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R34'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R35'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R36'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R37'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R38'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R39'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R40'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R41'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R42'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R43'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R44'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R45'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R46'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R47'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R48'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R49'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R50'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R51'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R52'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R53'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R54'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R55'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R56'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R57'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R58'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R59'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R60'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R61'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R62'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R63'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R64'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R65'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R66'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R67'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R68'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R69'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R70'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R71'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R72'"
+    },
+    {
+      "file": "tests/scenarios/compatibility.test.ts",
+      "register": "check",
+      "name": "'R73'"
+    },
+    {
+      "file": "tests/scenarios/group-deletion.test.ts",
+      "register": "test",
+      "name": "'C55 group members cannot use memory deletion to erase another person source'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 ten rooms across all platforms retain 20-event order under duplicates and independent failures'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 queued requests are immediately visible and cancellable while another room completes'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 deleted rooms do not return through queued work or a late provider completion'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 late external acknowledgement preserves a concurrent deletion'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 private canaries stay out of other users platforms groups threads and model contexts'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 a real killed process quarantines uncertain sends and does not regenerate duplicate inputs'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 deleting a fact during its source generation cannot restore the redacted inbox payload'"
+    },
+    {
+      "file": "tests/scenarios/resilience.test.ts",
+      "register": "test",
+      "name": "'C59 an acknowledged but unprocessed Instagram receipt survives engine startup and a late ACK cannot recreate deleted receipts'"
+    },
+    {
+      "file": "tests/scenarios/temporary-api.test.ts",
+      "register": "test",
+      "name": "'C55 temporary chat supports progress replay regenerate cancel and logout without durable turns'"
+    },
+    {
+      "file": "tests/schedules.test.ts",
+      "register": "test",
+      "name": "'C27 quiet hours include midnight with timezone and exclude exact end boundary'"
+    },
+    {
+      "file": "tests/schedules.test.ts",
+      "register": "test",
+      "name": "'C27 cancelled and startup-backlog schedules never send; each due item runs once'"
+    },
+    {
+      "file": "tests/scopes.test.ts",
+      "register": "test",
+      "name": "'C18 scope checks deny private facts to other users rooms threads characters and unlinked identities'"
+    },
+    {
+      "file": "tests/search.test.ts",
+      "register": "test",
+      "name": "'C21 Korean aliases retrieve relevant memory for twenty variants and ten unrelated queries recall nothing'"
+    },
+    {
+      "file": "tests/speech-providers.test.ts",
+      "register": "test",
+      "name": "'C53 STT uses multipart and separate credentials; realtime TTS emits a bounded WAV'"
+    },
+    {
+      "file": "tests/speech.test.ts",
+      "register": "test",
+      "name": "'C53 bounded audio decoding and STT leave no raw audio or transcript in storage'"
+    },
+    {
+      "file": "tests/state.test.ts",
+      "register": "test",
+      "name": "'C24 temporary differences halve in one hour and per-event changes stay under ten'"
+    },
+    {
+      "file": "tests/storage.test.ts",
+      "register": "test",
+      "name": "'C06 migrations are idempotent and rooms speakers persist across restart with rollback'"
+    },
+    {
+      "file": "tests/style.test.ts",
+      "register": "test",
+      "name": "'C15 explicit address speech length and age relation change the same mock answer independently'"
+    },
+    {
+      "file": "tests/summaries.test.ts",
+      "register": "test",
+      "name": "'C22 joint episode remains a candidate until every participant confirms'"
+    },
+    {
+      "file": "tests/voice-room.test.ts",
+      "register": "test",
+      "name": "'C54 voice captures only unanimous consent pauses on a new member and preserves utterance order'"
+    },
+    {
+      "file": "tests/workspace.test.ts",
+      "register": "test",
+      "name": "'workspace uses strict isolated engine and local runtime exclusions'"
+    }
+  ]
+}
