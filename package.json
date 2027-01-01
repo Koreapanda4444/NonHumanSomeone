@@ -27,7 +27,8 @@
     "doctor": "node --env-file-if-exists=.env dist/scripts/doctor.js",
     "cutover:rehearse": "node --env-file-if-exists=.env dist/scripts/cutover-rehearse.js",
     "evaluate:search": "node dist/scripts/evaluate-search.js",
-    "test:baseline": "node scripts/regression-baseline.mjs"
+    "test:baseline": "node scripts/regression-baseline.mjs",
+    "evaluate:participation": "node dist/scripts/evaluate-participation.js"
   },
   "dependencies": {
     "express": "^5.2.1",

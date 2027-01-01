@@ -45,3 +45,5 @@ actual bot IDs, human reply targets, name-only input, topic changes and personal
 refusal. Unexpected intervention and missed expected responses are counted
 separately. This is a deterministic contract evaluation, not a measurement of
 live model quality or a real Discord-account integration result.
+
+`npm run evaluate:participation`은 같은 11개 연속 다인 입력을 5개 모드에 재생하고 빈도, 기대/실제 발송 수, 판단 사유, 모델 호출 수와 로컬 p50/p95/최대 지연을 JSON으로 출력한다. 별도 `participation-replay` 시험의 85개 조합도 유지한다. 이름은 직접 호출이 되지 않는다. ALWAYS는 전용 채널의 유효한 사람 입력에 답하는 명시적 계약이므로 이름이나 사람 답글에 대한 일반 응답을 직접 호출이나 선택적 모드의 금지 개입으로 세지 않는다. 외부 모델 품질·인터넷 응답 시간은 이 결정론적 모의 결과에 포함하지 않는다.
