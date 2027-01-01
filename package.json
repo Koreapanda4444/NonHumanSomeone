@@ -30,7 +30,8 @@
     "test:baseline": "node scripts/regression-baseline.mjs",
     "evaluate:participation": "node dist/scripts/evaluate-participation.js",
     "test:load": "node dist/scripts/load-rehearsal.js",
-    "test:soak": "node --expose-gc dist/scripts/soak.js"
+    "test:soak": "node --expose-gc dist/scripts/soak.js",
+    "integration:check": "node dist/scripts/integration-check.js"
   },
   "dependencies": {
     "express": "^5.2.1",

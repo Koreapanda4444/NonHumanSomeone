@@ -9,6 +9,7 @@ import { InstagramClient } from '../packages/adapters/src/instagram/client.js';
 import { Outbox } from '../packages/core/src/outbox.js';
 const live = process.argv.includes('--live'),
   send = process.argv.includes('--send');
+if (send && !live) throw Error('--send requires --live and its explicit test-recipient conditions');
 let result: Record<string, unknown>;
 if (!live) {
   result = { ...(await new InstagramDiagnostics().run('mock')) };
