@@ -17,3 +17,16 @@ test('C181 three native paths across ten rooms compare 200 expected inputs again
     await harness.close();
   }
 });
+
+test('C181a reused HTTP pools keep per-room input acceptance order while ten rooms execute concurrently', async () => {
+  const harness = await createLoadRehearsal();
+  try {
+    for (let batch = 1; batch <= 3; batch++) {
+      const result = await harness.run(batch);
+      assert.equal(result.receiverResponses, 198);
+      assert.equal(result.orderViolations, 0);
+    }
+  } finally {
+    await harness.close();
+  }
+});

@@ -145,6 +145,7 @@ export async function createLoadRehearsal() {
         webRooms.set(r, room.id);
       }
       const tasks: Promise<unknown>[] = [];
+      const webTails = new Map<number, Promise<unknown>>();
       for (let n = 0; n < messages; n++)
         for (let r = 0; r < 10; r++) {
           const text = prefix(r, n);
@@ -159,10 +160,16 @@ export async function createLoadRehearsal() {
                 await request(`/rooms/${id}/messages`, 'POST', payload);
               }
             };
-            tasks.push(send());
+            const sendNext = (webTails.get(r) ?? Promise.resolve()).then(send);
+            webTails.set(r, sendNext);
+            tasks.push(sendNext);
             if (n % 7 === 0) {
               duplicateRequests++;
-              tasks.push(request(`/rooms/${id}/messages`, 'POST', payload));
+              const duplicate = webTails
+                .get(r)!
+                .then(() => request(`/rooms/${id}/messages`, 'POST', payload));
+              webTails.set(r, duplicate);
+              tasks.push(duplicate);
             }
           } else if (r % 3 === 1) {
             const input: DiscordInput = {
