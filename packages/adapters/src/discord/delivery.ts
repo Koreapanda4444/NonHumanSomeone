@@ -91,7 +91,12 @@ export async function sendAttachments(
     {
       actionId: id,
       sourceEventId: eventKey(event),
-      destination: { platform: 'discord', accountId: event.accountId, roomId: event.roomId },
+      destination: {
+        platform: 'discord',
+        accountId: event.accountId,
+        roomId: event.roomId,
+        ...(event.threadId ? { threadId: event.threadId } : {}),
+      },
       kind: 'image',
       payloadRef: turn.id,
       policyVersion: turn.policyVersion ?? 1,

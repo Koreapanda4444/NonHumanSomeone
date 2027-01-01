@@ -51,6 +51,8 @@ export class Outbox {
     if (!claim.claimed)
       return {
         actionId: id,
+        ...(record.remoteId ? { remoteId: record.remoteId } : {}),
+        ...(record.reasonCode ? { reasonCode: record.reasonCode } : {}),
         status:
           record.status === 'sending' || record.status === 'queued' ? 'unknown' : record.status,
       };

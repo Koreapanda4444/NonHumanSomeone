@@ -163,14 +163,20 @@ export async function connectDiscord(
                 )
               : channelSend();
           },
-          sendFiles: async (text, files) =>
-            (
-              await m.reply({
-                content: text,
-                files: files.map((f) => ({ attachment: Buffer.from(f.bytes), name: f.name })),
-                allowedMentions: { parse: [], repliedUser: false },
-              })
-            ).id,
+          sendFiles: async (text, files) => {
+            const payload = {
+              content: text,
+              files: files.map((f) => ({ attachment: Buffer.from(f.bytes), name: f.name })),
+              allowedMentions: { parse: [] as never[], repliedUser: false },
+            };
+            return replyOrFallback(
+              async () => (await m.reply(payload)).id,
+              async () => {
+                if (!m.channel.isSendable()) throw Error('Channel unavailable');
+                return (await m.channel.send(payload)).id;
+              },
+            );
+          },
           react: async (emoji) => {
             await m.react(emoji);
           },
@@ -198,6 +204,10 @@ export async function connectDiscord(
           bot: false,
           guildId: interaction.guildId ?? undefined,
           channelId: interaction.channelId,
+          parentChannelId: interaction.channel?.isThread()
+            ? (interaction.channel.parentId ?? undefined)
+            : undefined,
+          threadId: interaction.channel?.isThread() ? interaction.channelId : undefined,
           voiceChannelId:
             interaction.guild?.members.cache.get(interaction.user.id)?.voice.channelId ?? undefined,
           voiceParticipants: interaction.guild?.members.cache

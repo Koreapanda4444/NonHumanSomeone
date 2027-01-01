@@ -22,9 +22,9 @@ export class TypingLease {
   start() {
     if (this.running) return;
     this.running = true;
-    void this.refresh();
     this.timer = setInterval(() => void this.refresh(), this.refreshMs);
     this.timer.unref?.();
+    void this.refresh();
   }
   private async refresh() {
     if (!this.running) return;

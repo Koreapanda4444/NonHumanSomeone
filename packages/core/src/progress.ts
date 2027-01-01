@@ -33,6 +33,9 @@ export class ProgressEvents {
   clearTemporary(roomId: string) {
     this.temporary = this.temporary.filter((e) => e.roomId !== roomId);
   }
+  get listenerCount() {
+    return this.listeners.size;
+  }
   subscribe(fn: (event: Progress) => void) {
     this.listeners.add(fn);
     return () => {
