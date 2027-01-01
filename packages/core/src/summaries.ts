@@ -1,7 +1,7 @@
 import { MemoryService } from './memory.js';
 import { isMember } from './scopes.js';
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import type { Repository, Member } from './ports.js';
 import type { ReadContext } from './scopes.js';
 import { scopeFor } from './scopes.js';
@@ -13,33 +13,87 @@ export interface Summary extends Memory {
   approvals: string[];
   episodeType?: 'event' | 'agreement' | 'dialogue';
   replaces?: string;
+  segment?: string;
+  rangeKey?: string;
+  sourceFingerprint?: string;
+  sourceSpeakers?: { sourceId: string; actorId: string; role: string }[];
+  invalidationReason?: string;
 }
 export class SummaryService {
   constructor(readonly store: Repository) {}
   consider(context: ReadContext) {
-    if (context.room.kind === 'temporary') return;
-    const valid = this.store
-      .list<Turn>('turns')
+    return this.refresh(context)[0];
+  }
+  refresh(context: ReadContext, includeIncomplete = false) {
+    if (context.room.kind === 'temporary') return [];
+    const all = this.store
+        .list<Turn>('turns')
+        .filter(
+          (t) =>
+            t.roomId === context.room.id &&
+            t.segment === context.room.segment &&
+            !t.deleted &&
+            t.status === 'sent' &&
+            t.expiresAt > context.now &&
+            t.rating <= context.cap,
+        )
+        .sort((a, b) => a.sequence - b.sequence),
+      groups = new Map<string, Turn[]>();
+    const key = (bucket: number) =>
+      JSON.stringify([context.room.id, context.room.characterId, context.room.segment, bucket]);
+    for (const turn of all) {
+      const id = key(Math.max(0, Math.floor((turn.sequence - 2) / 20)));
+      groups.set(id, [...(groups.get(id) ?? []), turn]);
+    }
+    const old = this.store
+      .list<Summary>('summaries')
       .filter(
-        (t) =>
-          t.roomId === context.room.id &&
-          t.segment === context.room.segment &&
-          !t.deleted &&
-          t.status === 'sent' &&
-          t.expiresAt > context.now &&
-          t.rating <= context.cap,
+        (s) =>
+          s.scopeId === scopeFor(context.room) && s.segment === context.room.segment && s.rangeKey,
+      );
+    for (const s of old) if (!groups.has(s.rangeKey!)) groups.set(s.rangeKey!, []);
+    const result: Summary[] = [];
+    for (const [rangeKey, sources] of groups) {
+      const previous = old.filter((s) => s.rangeKey === rangeKey).at(-1);
+      if (sources.length < 20 && !previous && !includeIncomplete) continue;
+      const fingerprint = createHash('sha256')
+        .update(JSON.stringify(sources.map((t) => [t.id, t.actorId ?? t.senderId, t.role, t.text])))
+        .digest('hex');
+      if (
+        previous?.sourceFingerprint === fingerprint ||
+        previous?.status === 'cancelled' ||
+        (previous?.status === 'deleted' && previous.invalidationReason !== 'source_changed')
       )
-      .sort((a, b) => a.sequence - b.sequence);
-    if (valid.length < 20 || valid.length % 20 !== 0) return;
-    const sources = valid.slice(-20);
-    if (
-      this.store.list<Summary>('summaries').some((s) => s.sourceIds.at(-1) === sources.at(-1)?.id)
-    )
-      return;
-    return this.propose(
-      context,
-      sources.map((s) => s.id),
-    );
+        continue;
+      if (!sources.length) {
+        if (previous) this.store.put('summaries', { ...previous, status: 'deleted', text: '' });
+        continue;
+      }
+      this.store.transaction(() => {
+        if (previous) {
+          new MemoryService(this.store).invalidate(context.room.id, [], previous.id, context.now);
+          this.store.put('summaries', { ...previous, status: 'superseded', text: '' });
+        }
+        const summary = this.propose(
+          context,
+          sources.map((t) => t.id),
+        );
+        const next = {
+          ...summary,
+          segment: context.room.segment,
+          rangeKey,
+          sourceFingerprint: fingerprint,
+          sourceSpeakers: sources.map((t) => ({
+            sourceId: t.id,
+            actorId: t.actorId ?? t.senderId,
+            role: t.role,
+          })),
+        };
+        this.store.put('summaries', next);
+        result.push(next);
+      });
+    }
+    return result;
   }
   propose(
     context: ReadContext,
@@ -92,7 +146,7 @@ export class SummaryService {
       expiresAt: context.now + 30 * 86400000,
       status: 'candidate',
       text: sources
-        .map((t) => `${t!.senderId}: ${t!.text}`)
+        .map((t) => `${t!.role ?? 'user'} ${t!.actorId ?? t!.senderId}: ${t!.text}`)
         .join('\n')
         .slice(0, 4000),
       sourceIds,
@@ -101,6 +155,7 @@ export class SummaryService {
       kind: 'episode',
       memoryType: context.room.kind === 'group' ? 'joint' : 'conversation',
       keywords: [],
+      segment: context.room.segment,
       summaryType: context.room.kind === 'group' ? 'joint' : 'dialogue',
       participants: [...new Set(participants)],
       approvals: [],

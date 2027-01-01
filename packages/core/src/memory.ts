@@ -182,7 +182,12 @@ export class MemoryService {
     for (const table of ['memories', 'summaries'] as const)
       for (const m of this.store.list<Memory>(table))
         if (m.id !== memoryId && m.sourceIds.some((id) => affected.has(id))) {
-          this.store.put(table, { ...m, status: 'deleted', text: '' });
+          this.store.put(table, {
+            ...m,
+            status: 'deleted',
+            text: '',
+            ...(table === 'summaries' ? { invalidationReason: 'source_changed' } : {}),
+          });
           this.store.put('tombstones', { id: table + ':' + m.id, table, entityId: m.id, at: now });
         }
     for (const action of this.store.list<{ id: string; payloadRef: string; status: string }>(

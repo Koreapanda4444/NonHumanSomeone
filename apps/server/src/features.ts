@@ -403,6 +403,9 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     memories.delete(ctx, m.id);
     res.json({ ok: true });
   });
+  app.post('/api/v1/rooms/:id/summaries/refresh', (req, res) =>
+    res.json(new SummaryService(store).refresh(context(deps, req, param(req, 'id')), true)),
+  );
   app.get('/api/v1/summaries', (req, res) => {
     const ctx = context(deps, req, z.string().parse(req.query.roomId));
     res.json(
