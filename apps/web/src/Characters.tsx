@@ -171,7 +171,7 @@ export function CharactersPage({
   const update = <K extends keyof Character>(key: K, value: Character[K]) =>
     setDraft((c) => (c ? { ...c, [key]: value } : c));
   return (
-    <main className="panel feature-page">
+    <section className="panel feature-page">
       <div className="toolbar">
         <div>
           <span className="eyebrow">CHARACTERS</span>
@@ -857,6 +857,6 @@ export function CharactersPage({
           )}
         </section>
       )}
-    </main>
+    </section>
   );
 }

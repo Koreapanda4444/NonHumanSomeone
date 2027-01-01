@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog.js';
 import { useTimezone } from './Timezone.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText, type User } from './api.js';
@@ -103,12 +104,12 @@ export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
   }
   if (!room)
     return (
-      <main className="empty">
+      <section className="empty">
         <h1>기억을 살펴볼 대화를 선택하세요</h1>
-      </main>
+      </section>
     );
   return (
-    <main className="panel feature-page">
+    <section className="panel feature-page">
       <span className="eyebrow">MEMORY</span>
       <h1>기억 검토</h1>
       <p>
@@ -322,45 +323,41 @@ export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
         </article>
       ))}
       {sources && (
-        <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label={sourceTitle}>
-            <h2>{sourceTitle}</h2>
-            {sources.map((s, i) => (
-              <div className="card" key={i}>
-                <span className="muted">
-                  {s.kind}
-                  {s.at
-                    ? ' · ' + new Date(s.at).toLocaleString('ko-KR', { timeZone: timezone })
-                    : ''}
-                </span>
-                <p className="memory-text">{s.text}</p>
-              </div>
-            ))}
-            <button onClick={() => setSources(undefined)}>닫기</button>
-          </section>
-        </div>
+        <Dialog label={sourceTitle} onClose={() => setSources(undefined)}>
+          <h2>{sourceTitle}</h2>
+          {sources.map((s, i) => (
+            <div className="card" key={i}>
+              <span className="muted">
+                {s.kind}
+                {s.at ? ' · ' + new Date(s.at).toLocaleString('ko-KR', { timeZone: timezone }) : ''}
+              </span>
+              <p className="memory-text">{s.text}</p>
+            </div>
+          ))}
+          <button onClick={() => setSources(undefined)}>닫기</button>
+        </Dialog>
       )}
       {deleting && (
-        <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label="기억 삭제">
-            <h2>이 기억을 삭제할까요?</h2>
-            <p>관련 원문과 요약의 재사용도 막아요. 전체 대화방 삭제와는 별개예요.</p>
-            <div className="toolbar">
-              <button
-                onClick={() => {
-                  void change(
-                    `/memories/${deleting.id}?roomId=${encodeURIComponent(room.id)}`,
-                    'DELETE',
-                  ).then(() => setDeleting(undefined));
-                }}
-              >
-                삭제
-              </button>
-              <button onClick={() => setDeleting(undefined)}>취소</button>
-            </div>
-          </section>
-        </div>
+        <Dialog label="기억 삭제" onClose={() => setDeleting(undefined)}>
+          <h2>이 기억을 삭제할까요?</h2>
+          <p>관련 원문과 요약의 재사용도 막아요. 전체 대화방 삭제와는 별개예요.</p>
+          <div className="toolbar">
+            <button
+              onClick={() => {
+                void change(
+                  `/memories/${deleting.id}?roomId=${encodeURIComponent(room.id)}`,
+                  'DELETE',
+                ).then(() => setDeleting(undefined));
+              }}
+            >
+              삭제
+            </button>
+            <button data-dialog-initial onClick={() => setDeleting(undefined)}>
+              취소
+            </button>
+          </div>
+        </Dialog>
       )}
-    </main>
+    </section>
   );
 }

@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog.js';
 import { ModelDiagnostics } from './ModelDiagnostics.js';
 import { FallbackSettings } from './FallbackSettings.js';
 import { Budgets } from './Budgets.js';
@@ -132,7 +133,7 @@ export function OperationsPage() {
     }
   }
   return (
-    <main className="panel feature-page">
+    <section className="panel feature-page">
       <span className="eyebrow">OPERATIONS</span>
       <div className="toolbar">
         <h1>운영 상태</h1>
@@ -474,40 +475,38 @@ export function OperationsPage() {
         </p>
       </section>
       {selected && (
-        <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label="전송 결과 확인">
-            <h2>외부 전송 기록을 확인했나요?</h2>
-            <label>
-              확인한 원격 메시지 ID · 선택
-              <input value={remoteId} onChange={(e) => setRemoteId(e.target.value)} />
-            </label>
-            <div className="toolbar">
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`, 'PATCH', {
-                    status: 'sent',
-                    ...(remoteId ? { remoteId } : {}),
-                  })
-                }
-              >
-                전송된 것을 확인했어요
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`, 'PATCH', {
-                    status: 'failed',
-                  })
-                }
-              >
-                전송되지 않은 것을 확인했어요
-              </button>
-              <button onClick={() => setSelected(undefined)}>취소</button>
-            </div>
-          </section>
-        </div>
+        <Dialog label="전송 결과 확인" onClose={() => setSelected(undefined)}>
+          <h2>외부 전송 기록을 확인했나요?</h2>
+          <label>
+            확인한 원격 메시지 ID · 선택
+            <input value={remoteId} onChange={(e) => setRemoteId(e.target.value)} />
+          </label>
+          <div className="toolbar">
+            <button
+              disabled={busy}
+              onClick={() =>
+                void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`, 'PATCH', {
+                  status: 'sent',
+                  ...(remoteId ? { remoteId } : {}),
+                })
+              }
+            >
+              전송된 것을 확인했어요
+            </button>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void change(`/admin/deliveries/${encodeURIComponent(selected.id)}`, 'PATCH', {
+                  status: 'failed',
+                })
+              }
+            >
+              전송되지 않은 것을 확인했어요
+            </button>
+            <button onClick={() => setSelected(undefined)}>취소</button>
+          </div>
+        </Dialog>
       )}
-    </main>
+    </section>
   );
 }

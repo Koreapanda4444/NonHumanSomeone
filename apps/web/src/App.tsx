@@ -1,3 +1,4 @@
+import { ThemeSelect } from './Theme.js';
 import { Workspace } from './Workspace.js';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorText, type User } from './api.js';
@@ -36,6 +37,9 @@ export function Login({ setup, onLogin }: { setup: boolean; onLogin: () => void 
   }
   return (
     <main className="login">
+      <div className="login-theme">
+        <ThemeSelect />
+      </div>
       <div className="wordmark">
         NHS <span>Non-Human Someone</span>
       </div>

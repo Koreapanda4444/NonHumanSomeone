@@ -1,11 +1,13 @@
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const data = mkdtempSync(join(tmpdir(), 'nhs-browser-')),
   port = 32000 + Math.floor(Math.random() * 10000),
   base = `http://127.0.0.1:${port}`;
+const artifacts = process.env.NHS_BROWSER_ARTIFACT_DIR;
+if (artifacts) mkdirSync(artifacts, { recursive: true });
 const child = spawn(process.execPath, ['dist/apps/server/src/main.js'], {
   env: {
     ...process.env,
@@ -49,10 +51,58 @@ try {
   await page.getByLabel('초기 등록 코드').fill(readFileSync(join(data, 'bootstrap-code'), 'utf8'));
   await page.getByRole('button', { name: '계정 만들기', exact: true }).click();
   await expect(page.getByRole('button', { name: '＋ 새 대화', exact: true })).toBeVisible();
+  const theme = page.getByLabel('화면 테마', { exact: true });
+  await theme.selectOption('light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(page.getByLabel('화면 테마', { exact: true })).toHaveValue('light');
+  await page.getByLabel('화면 테마', { exact: true }).selectOption('system');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: '상세 설정 열기' }).click();
+  await expect(page.locator('#nhs-details')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#nhs-details')).toBeHidden();
   await page.getByRole('button', { name: '＋ 새 대화', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '새 대화' });
   await dialog.getByLabel('대화 이름').fill('브라우저 검증');
   await dialog.getByRole('button', { name: '만들기', exact: true }).click();
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: width < 500 ? 640 : 900 });
+    await expect(page.getByLabel('메시지', { exact: true })).toBeVisible();
+    const metrics = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      scroll: document.documentElement.scrollWidth,
+      bottom: document.querySelector('.composer')?.getBoundingClientRect().bottom,
+      height: innerHeight,
+    }));
+    if (metrics.scroll > metrics.width + 1 || (metrics.bottom ?? Infinity) > metrics.height + 1)
+      throw Error('Responsive composer overflow at ' + width);
+    if (artifacts)
+      await page.screenshot({ path: join(artifacts, 'layout-light-' + width + '.png') });
+  }
+  if (artifacts) {
+    await page.getByLabel('화면 테마', { exact: true }).selectOption('dark');
+    await page.screenshot({ path: join(artifacts, 'layout-dark-1440.png') });
+    await page.getByLabel('화면 테마', { exact: true }).selectOption('system');
+  }
+  await page.setViewportSize({ width: 360, height: 480 });
+  await page.getByLabel('메시지', { exact: true }).focus();
+  if ((await page.locator('.composer').evaluate((e) => e.getBoundingClientRect().bottom)) > 480)
+    throw Error('Reduced viewport obscures composer');
+  await page.getByRole('button', { name: '대화 목록 열기' }).click();
+  await expect(page.getByRole('dialog', { name: '대화 목록과 도구' })).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '대화 목록 열기' })).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('button', { name: '＋ 새 대화', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '새 대화' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '새 대화' })).toHaveCount(0);
   await page.locator('input[type=file]').setInputFiles({
     name: 'sample.txt',
     mimeType: 'text/plain',

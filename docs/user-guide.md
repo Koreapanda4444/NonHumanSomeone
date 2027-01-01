@@ -119,3 +119,13 @@ Room settings can allow approved emoji, GIF and image-sticker reactions, or
 turn reactions off for the current user. GIF and image-sticker delivery uses
 attachments on Web and Discord. Instagram uses text when that attachment type
 is unsupported. An uncertain delivery is not automatically repeated.
+
+## Appearance and keyboard navigation
+
+The conversation uses two columns by default. Open Conversation information to
+show its settings; on smaller screens, the list and settings are separate panels.
+Escape closes a panel or dialog, and keyboard focus stays inside an open modal.
+The skip link moves directly to the current content. The theme selector offers
+light, dark and system modes and remembers the choice in this browser. System
+mode follows operating-system changes. Mobile layouts use the dynamic viewport
+and keep the message composer visible when the available height shrinks.

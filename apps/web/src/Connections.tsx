@@ -228,7 +228,7 @@ export function ConnectionsPage({
     if (room) void change(`/rooms/${room.id}/settings`, 'PATCH', value);
   };
   return (
-    <main className="panel feature-page">
+    <section className="panel feature-page">
       <span className="eyebrow">CONNECTIONS</span>
       <h1>계정과 대화 설정</h1>
       <section className="card">
@@ -875,6 +875,6 @@ export function ConnectionsPage({
           )}
         </section>
       )}
-    </main>
+    </section>
   );
 }

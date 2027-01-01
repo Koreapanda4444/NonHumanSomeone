@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog.js';
 import { OperationsPage } from './Operations.js';
 import { ConnectionsPage } from './Connections.js';
 import { MemoriesPage } from './Memories.js';
@@ -242,17 +243,26 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
       <Chat key={room.id} room={room} user={user} onChange={refresh} />
     </>
   ) : (
-    <main className="empty">
+    <section className="empty">
       <h1>새 대화를 만들어 보세요</h1>
       <button className="primary" onClick={() => setCreating(true)}>
         새 대화
       </button>
-    </main>
+    </section>
   );
   return (
     <>
       <Shell
         user={user}
+        title={
+          {
+            chat: '대화',
+            characters: '캐릭터 보관함',
+            memories: '기억 검토',
+            connections: '계정 · 방 설정',
+            operations: '운영 상태',
+          }[view]
+        }
         onLogout={onLogout}
         sidebar={sidebar}
         details={
@@ -284,43 +294,41 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
         )}
       </Shell>
       {creating && (
-        <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label="새 대화">
-            <h2>새 대화</h2>
-            <form onSubmit={create}>
-              <label>
-                대화 이름
-                <input autoFocus name="name" required maxLength={100} />
-              </label>
-              <label>
-                대화 방식
-                <select name="kind">
-                  <option value="personal">개인 대화</option>
-                  <option value="group">그룹 대화</option>
-                  <option value="temporary">임시 대화</option>
-                </select>
-              </label>
-              <div className="toolbar">
-                <button className="primary">만들기</button>
-                <button type="button" onClick={() => setCreating(false)}>
-                  취소
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
+        <Dialog label="새 대화" onClose={() => setCreating(false)}>
+          <h2>새 대화</h2>
+          <form onSubmit={create}>
+            <label>
+              대화 이름
+              <input autoFocus name="name" required maxLength={100} />
+            </label>
+            <label>
+              대화 방식
+              <select name="kind">
+                <option value="personal">개인 대화</option>
+                <option value="group">그룹 대화</option>
+                <option value="temporary">임시 대화</option>
+              </select>
+            </label>
+            <div className="toolbar">
+              <button className="primary">만들기</button>
+              <button type="button" onClick={() => setCreating(false)}>
+                취소
+              </button>
+            </div>
+          </form>
+        </Dialog>
       )}
       {deleting && room && (
-        <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label="대화 삭제">
-            <h2>대화를 삭제할까요?</h2>
-            <p>이 방의 대화·기억·예약이 함께 삭제돼요. 그룹의 다른 참여자에게도 적용돼요.</p>
-            <div className="toolbar">
-              <button onClick={() => void change('DELETE')}>삭제</button>
-              <button onClick={() => setDeleting(false)}>취소</button>
-            </div>
-          </section>
-        </div>
+        <Dialog label="대화 삭제" onClose={() => setDeleting(false)}>
+          <h2>대화를 삭제할까요?</h2>
+          <p>이 방의 대화·기억·예약이 함께 삭제돼요. 그룹의 다른 참여자에게도 적용돼요.</p>
+          <div className="toolbar">
+            <button onClick={() => void change('DELETE')}>삭제</button>
+            <button data-dialog-initial onClick={() => setDeleting(false)}>
+              취소
+            </button>
+          </div>
+        </Dialog>
       )}
     </>
   );
