@@ -1,5 +1,5 @@
 import { ProviderError } from './http.js';
-export async function* sseData(response: Response, signal?: AbortSignal) {
+export async function* sseEvents(response: Response, signal?: AbortSignal) {
   if (!response.body) throw new ProviderError('invalid_stream');
   const reader = response.body.getReader(),
     decoder = new TextDecoder();
@@ -26,7 +26,9 @@ export async function* sseData(response: Response, signal?: AbortSignal) {
           .filter((l) => l.startsWith('data:'))
           .map((l) => l.slice(5).replace(/^ /, ''))
           .join('\n');
-        if (data) yield data;
+        const ids = event.split(/\r?\n/).filter((l) => l.startsWith('id:'));
+        const id = ids.at(-1)?.slice(3).replace(/^ /, '');
+        if (data) yield { data, id };
       }
       if (buffer.length > 1024 * 1024) throw new ProviderError('stream_limit');
     }
@@ -34,4 +36,8 @@ export async function* sseData(response: Response, signal?: AbortSignal) {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+export async function* sseData(response: Response, signal?: AbortSignal) {
+  for await (const event of sseEvents(response, signal)) yield event.data;
 }

@@ -79,6 +79,7 @@ export class TaskRouter implements TextProvider {
       try {
         const output = await new GovernedProvider(raw, this.store, this.dailyCalls).generate({
           ...request,
+          allowed: () => allowed() && (!request.allowed || request.allowed()),
           attempts,
         });
         return {
@@ -117,6 +118,7 @@ export class TaskRouter implements TextProvider {
         attempts.stopOnTransient = false;
         const output = await new GovernedProvider(provider, this.store, this.dailyCalls).generate({
           ...alternate.input,
+          allowed: () => allowed() && this.requests.guard(alternate.input),
           attempts,
           budget: {
             inputTokens: secondary.contextTokens,

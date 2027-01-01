@@ -32,3 +32,16 @@ include a completion reason and `[DONE]`; an interrupted stream is not a complet
 answer and is not replayed automatically. The adapter consumes real provider
 deltas; checked browser streaming is handled separately by the engine. See the
 [Chat Completions stream contract](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events).
+
+With compatible SSE mode enabled, ordinary text conversations now consume real
+provider deltas through the governed task route. The current policy, Korean
+sentence, repetition and composition checks require the full answer, so Web
+shows a labelled receive/check progress counter and releases only the complete
+checked body. This is buffered provider streaming; there is no simulated typing
+and no promise of token-by-token public output. Other adapters retain their
+normal response path until they advertise an implemented streaming capability.
+Provider event IDs, when supplied, and internal chunk sequences reject conflicting
+replays; identical repeated words with different sequences remain intact. Streams
+without a completion marker fail closed. Cancel, lost permission or a started
+stream failure cannot trigger an alternate provider or automatic replay. Browser
+reconnection restores status and the checked result from the existing turn ID.

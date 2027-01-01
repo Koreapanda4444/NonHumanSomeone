@@ -6,7 +6,7 @@ import {
 } from '../../core/src/compatible-models.js';
 import type { TextProvider, ModelInput, ModelOutput, ModelChunk } from '../../core/src/types.js';
 import { ProviderError, post, checkProviderResponse, type Fetch } from './http.js';
-import { sseData } from './sse.js';
+import { sseEvents } from './sse.js';
 const usage = z
   .object({
     total_tokens: z.number().int().nonnegative().optional(),
@@ -21,7 +21,9 @@ export class StreamProviderError extends ProviderError {
 export class CompatibleProvider implements TextProvider {
   readonly name = 'openai-compatible';
   readonly supportsVision = false;
-  readonly supportsStreaming = true;
+  get supportsStreaming() {
+    return this.configuration().stream;
+  }
   constructor(
     private initial: CompatibleConnection,
     private key: string | undefined,
@@ -122,8 +124,19 @@ export class CompatibleProvider implements TextProvider {
       finish: string | undefined,
       total = 0;
     let observed: UsageObservation = tokenUsage(undefined, undefined, undefined);
+    const seen = new Map<string, string>();
     try {
-      for await (const data of sseData(response, input.signal)) {
+      for await (const event of sseEvents(response, input.signal)) {
+        const data = event.data;
+        if (event.id) {
+          const previous = seen.get(event.id);
+          if (previous !== undefined) {
+            if (previous !== data) throw new ProviderError('conflicting_stream_chunk');
+            continue;
+          }
+          if (seen.size >= 8192) throw new ProviderError('stream_limit');
+          seen.set(event.id, data);
+        }
         if (data === '[DONE]') {
           done = true;
           break;

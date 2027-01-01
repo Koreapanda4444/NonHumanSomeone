@@ -1,3 +1,4 @@
+import { consumeStream } from './checked-stream.js';
 import { temporaryProviderFailure } from '../../core/src/fallbacks.js';
 import { UsageLedger, usageObservationSchema, type UsageRecord } from '../../core/src/usage.js';
 import { incompleteKorean } from '../../core/src/sentence-quality.js';
@@ -74,7 +75,10 @@ export class GovernedProvider implements TextProvider {
       });
       try {
         if (input.attempts) input.attempts.used++;
-        const result = await this.provider.generate(request);
+        const result =
+          request.streaming && this.provider.supportsStreaming && this.provider.stream
+            ? await consumeStream(this.provider, request)
+            : await this.provider.generate(request);
         ledger.observe(usage.id, result.usage ?? usageObservationSchema.parse({}), result.tokens);
         input.signal?.throwIfAborted();
         ledger.finish(usage.id, 'success');

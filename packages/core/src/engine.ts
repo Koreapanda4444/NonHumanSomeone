@@ -87,6 +87,12 @@ export interface Turn extends Message {
   deliveredPieces?: number;
   stateEventId?: string;
   preferenceRevision?: string;
+  streamReception?: {
+    mode: 'buffered-full-check';
+    chunks: number;
+    characters: number;
+    state: 'receiving' | 'checking' | 'complete' | 'cancelled' | 'failed';
+  };
   modelRoute?: import('./types.js').ModelOutput['routing'];
   reactionKind?: 'emoji' | 'gif' | 'sticker';
 }
@@ -911,6 +917,7 @@ export class Engine {
           decision.behavior === 'SHORT_REPLY' && !effective.explicitLength
             ? { ...emotionallyAdjustedStyle, length: 'short' as const }
             : emotionallyAdjustedStyle;
+        let lastStreamAt = 0;
         let turn: Turn = {
           ...base,
           id: record.id + ':assistant',
@@ -1095,6 +1102,34 @@ export class Engine {
                       },
                     ],
                     ...(files?.media.length ? { media: files.media } : {}),
+                    streaming: true,
+                    onStreamProgress: (progress) => {
+                      if (abort.signal.aborted || !this.deliveryAllowed(turn))
+                        throw Error('scope_changed');
+                      turn = {
+                        ...turn,
+                        streamReception: { ...progress, mode: 'buffered-full-check' },
+                      };
+                      const current = this.store.get<Turn>('turns', turn.id);
+                      if (!current || current.deleted) return;
+                      if (
+                        progress.chunks === 1 ||
+                        progress.state === 'checking' ||
+                        this.clock.now() - lastStreamAt >= 100
+                      ) {
+                        lastStreamAt = this.clock.now();
+                        this.store.put('turns', {
+                          ...current,
+                          streamReception: turn.streamReception,
+                        });
+                        this.emit({
+                          roomId: room.id,
+                          turnId: turn.id,
+                          status: 'streaming',
+                          at: this.clock.now(),
+                        });
+                      }
+                    },
                     maxTokens: Math.min(
                       selectedStyle.length === 'short'
                         ? 160
@@ -1248,6 +1283,19 @@ export class Engine {
             pieces: undefined,
             confirmation: undefined,
             deliveredPieces: 0,
+          };
+        if (turn.streamReception)
+          turn = {
+            ...turn,
+            streamReception: {
+              ...turn.streamReception,
+              state:
+                turn.status === 'sent'
+                  ? 'complete'
+                  : turn.status === 'cancelled'
+                    ? 'cancelled'
+                    : 'failed',
+            },
           };
         this.store.put('turns', turn);
         if (turn.status === 'sent' && !turn.deleted && turn.regeneratedFrom)

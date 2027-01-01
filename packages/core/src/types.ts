@@ -109,6 +109,12 @@ export interface ModelContext {
   identityId?: string;
 }
 export interface ModelInput {
+  streaming?: boolean;
+  onStreamProgress?: (progress: {
+    chunks: number;
+    characters: number;
+    state: 'receiving' | 'checking';
+  }) => void;
   purpose?: 'text' | 'classification' | 'summary' | 'extraction';
   context?: ModelContext;
   budget?: import('./budgets.js').UsageReservation;

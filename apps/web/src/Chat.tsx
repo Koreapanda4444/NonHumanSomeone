@@ -18,6 +18,12 @@ export interface Turn {
   sourceEventId: string;
   at: number;
   sequence: number;
+  streamReception?: {
+    mode: 'buffered-full-check';
+    chunks: number;
+    characters: number;
+    state: string;
+  };
   localMutation?: { at: number; externalState: 'not_applicable' | 'unverified' };
   quote?: string;
   replyTo?: string;
@@ -496,6 +502,20 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                   </a>
                 </div>
               ))}
+              {t.streamReception && (
+                <small role="status" className="muted">
+                  실제 공급자 스트림 {t.streamReception.chunks}조각 ·{' '}
+                  {t.streamReception.state === 'complete'
+                    ? '전체 검사 후 표시 완료'
+                    : t.streamReception.state === 'receiving'
+                      ? '수신 중 · 전체 검사 후 표시'
+                      : t.streamReception.state === 'checking'
+                        ? '전체 검사 중'
+                        : t.streamReception.state === 'cancelled'
+                          ? '취소됨'
+                          : '실패'}
+                </small>
+              )}
               {t.modelRoute?.fallback && (
                 <p className="muted">
                   동의한 대체 공급자 {t.modelRoute.provider} · {t.modelRoute.model} 사용
