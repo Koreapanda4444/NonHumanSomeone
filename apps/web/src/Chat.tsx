@@ -1,3 +1,4 @@
+import { AnswerVersions } from './AnswerVersions.js';
 import { Dialog } from './Dialog.js';
 import { MessageSearch } from './MessageSearch.js';
 import { MediaGallery } from './MediaGallery.js';
@@ -71,6 +72,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     [hasOlder, setHasOlder] = useState(false),
     [loadingOlder, setLoadingOlder] = useState(false),
     [unread, setUnread] = useState(false),
+    [historyRevision, setHistoryRevision] = useState(0),
     [editing, setEditing] = useState<Turn>(),
     [editText, setEditText] = useState(''),
     [removing, setRemoving] = useState<Turn>(),
@@ -122,6 +124,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             if (!sticky.current && result.at(-1)?.id !== latest.current) setUnread(true);
             latest.current = result.at(-1)?.id ?? '';
             setTurns(result);
+            setHistoryRevision((v) => v + 1);
           }
         })
         .catch((e) => {
@@ -402,164 +405,178 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             <p>일상, 작업 중인 아이디어, 문득 떠오른 질문까지.</p>
           </div>
         )}
-        {turns.map((t) => (
-          <article
-            key={t.id}
-            id={'turn-' + t.id}
-            className={'message ' + t.role}
-            data-role={t.role}
-            tabIndex={-1}
-          >
-            <div className="message-author">
-              <span className="speaker-avatar" aria-hidden="true">
-                {t.role === 'assistant' ? (
-                  <img
-                    alt=""
-                    src={
-                      '/api/v1/characters/' + room.characterId + '/avatar?revision=' + room.revision
-                    }
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                  />
-                ) : (
-                  (t.senderId === user.id
-                    ? user.name
-                    : (directory.find((u) => u.id === (t.actorId ?? t.senderId))?.name ?? '참여자')
-                  ).slice(0, 1)
-                )}
+        {turns
+          .filter((t) => t.role !== 'user' || !t.regeneratedFrom)
+          .map((t) => (
+            <article
+              key={t.id}
+              id={'turn-' + t.id}
+              className={'message ' + t.role}
+              data-role={t.role}
+              tabIndex={-1}
+            >
+              <div className="message-author">
+                <span className="speaker-avatar" aria-hidden="true">
+                  {t.role === 'assistant' ? (
+                    <img
+                      alt=""
+                      src={
+                        '/api/v1/characters/' +
+                        room.characterId +
+                        '/avatar?revision=' +
+                        room.revision
+                      }
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    (t.senderId === user.id
+                      ? user.name
+                      : (directory.find((u) => u.id === (t.actorId ?? t.senderId))?.name ??
+                        '참여자')
+                    ).slice(0, 1)
+                  )}
+                  {t.role === 'assistant'
+                    ? (characters.find((c) => c.id === room.characterId)?.name.slice(0, 1) ?? 'N')
+                    : ''}
+                </span>
                 {t.role === 'assistant'
-                  ? (characters.find((c) => c.id === room.characterId)?.name.slice(0, 1) ?? 'N')
-                  : ''}
-              </span>
-              {t.role === 'assistant'
-                ? (characters.find((c) => c.id === room.characterId)?.name ?? '캐릭터')
-                : t.senderId === user.id || t.actorId === user.id
-                  ? user.name
-                  : (directory.find((u) => u.id === t.senderId || u.id === t.actorId)?.name ??
-                    '참여자 ' + t.senderId.slice(-6))}
-              <time
-                dateTime={new Date(t.at).toISOString()}
-                title={new Date(t.at).toLocaleString('ko-KR', { timeZone: timezone })}
-              >
-                {new Date(t.at).toLocaleTimeString('ko-KR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  timeZone: timezone,
-                })}
-              </time>
-            </div>
-            {t.replyTo && (
-              <div className="reply-preview">
-                ↳{' '}
-                {turns.find((x) => x.id === t.replyTo)?.text.slice(0, 90) ??
-                  t.quote ??
-                  '삭제되었거나 볼 수 없는 메시지'}
+                  ? (characters.find((c) => c.id === room.characterId)?.name ?? '캐릭터')
+                  : t.senderId === user.id || t.actorId === user.id
+                    ? user.name
+                    : (directory.find((u) => u.id === t.senderId || u.id === t.actorId)?.name ??
+                      '참여자 ' + t.senderId.slice(-6))}
+                <time
+                  dateTime={new Date(t.at).toISOString()}
+                  title={new Date(t.at).toLocaleString('ko-KR', { timeZone: timezone })}
+                >
+                  {new Date(t.at).toLocaleTimeString('ko-KR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    timeZone: timezone,
+                  })}
+                </time>
               </div>
-            )}
-            {t.localMutation && (
-              <small className="muted">
-                수정됨
-                {t.localMutation.externalState === 'unverified'
-                  ? ' · 외부 플랫폼 수정 미확인 · 로컬 처리'
-                  : ''}
-              </small>
-            )}
-            {t.regeneratedFrom && <span className="badge">다시 생성한 답변</span>}
-            {t.imported && (
-              <span className="badge">
-                이전 자료 · 시각은 기록 단위 · 전송 {t.status === 'sent' ? '확인' : '미검증'}
-              </span>
-            )}
-            {t.text &&
-              (t.pieces?.length ? t.pieces : [t.text]).map((piece, i) => (
-                <div className="message-body" key={i}>
-                  <MessageBody text={piece} />
+              {t.replyTo && (
+                <div className="reply-preview">
+                  ↳{' '}
+                  {turns.find((x) => x.id === t.replyTo)?.text.slice(0, 90) ??
+                    t.quote ??
+                    '삭제되었거나 볼 수 없는 메시지'}
+                </div>
+              )}
+              {t.localMutation && (
+                <small className="muted">
+                  수정됨
+                  {t.localMutation.externalState === 'unverified'
+                    ? ' · 외부 플랫폼 수정 미확인 · 로컬 처리'
+                    : ''}
+                </small>
+              )}
+              {t.regeneratedFrom && <span className="badge">다시 생성한 답변</span>}
+              {t.imported && (
+                <span className="badge">
+                  이전 자료 · 시각은 기록 단위 · 전송 {t.status === 'sent' ? '확인' : '미검증'}
+                </span>
+              )}
+              {t.text &&
+                (t.pieces?.length ? t.pieces : [t.text]).map((piece, i) => (
+                  <div className="message-body" key={i}>
+                    <MessageBody text={piece} />
+                  </div>
+                ))}
+              {t.attachments?.map((file) => (
+                <div className="attachment" key={file.id}>
+                  {file.mime.startsWith('image/') && (
+                    <img src={'/api/v1/media/' + file.id} alt={file.name} />
+                  )}
+                  <a href={'/api/v1/media/' + file.id} target="_blank" rel="noreferrer">
+                    {file.name}
+                  </a>
                 </div>
               ))}
-            {t.attachments?.map((file) => (
-              <div className="attachment" key={file.id}>
-                {file.mime.startsWith('image/') && (
-                  <img src={'/api/v1/media/' + file.id} alt={file.name} />
-                )}
-                <a href={'/api/v1/media/' + file.id} target="_blank" rel="noreferrer">
-                  {file.name}
-                </a>
-              </div>
-            ))}
-            {t.modelRoute?.fallback && (
-              <p className="muted">
-                동의한 대체 공급자 {t.modelRoute.provider} · {t.modelRoute.model} 사용
-              </p>
-            )}
-            {t.imageGeneration && (
-              <p role="status">
-                이미지:{' '}
-                {
+              {t.modelRoute?.fallback && (
+                <p className="muted">
+                  동의한 대체 공급자 {t.modelRoute.provider} · {t.modelRoute.model} 사용
+                </p>
+              )}
+              {t.imageGeneration && (
+                <p role="status">
+                  이미지:{' '}
                   {
-                    awaiting_confirmation: '확인 대기',
-                    queued: '대기',
-                    generating: '생성 중',
-                    succeeded: '생성 완료',
-                    cancelled: '취소됨',
-                    failed: '생성 실패',
-                  }[t.imageGeneration.status]
-                }
-                {t.imageGeneration.parentTurnId ? ' · 이전 이미지 요청에 연결됨' : ''}
-              </p>
-            )}
-            {t.confirmation && (
-              <button onClick={() => void confirmImage(t)}>확인 · 이미지 생성</button>
-            )}
-            {t.role === 'assistant' && t.status !== 'sent' && (
-              <p className={t.status === 'failed' ? 'error' : 'muted'} role="status">
-                {statusText[t.status] ?? t.status}
-                {t.reasonCode && reasons[t.reasonCode] ? ' · ' + reasons[t.reasonCode] : ''}
-                {t.status === 'unknown'
-                  ? ' · 다시 보내면 중복될 수 있어요. 운영 화면에서 확인해 주세요.'
-                  : ''}
-              </p>
-            )}
-            <div className="message-actions">
-              {t.role === 'user' && (t.actorId ?? t.senderId) === user.id && (
-                <>
+                    {
+                      awaiting_confirmation: '확인 대기',
+                      queued: '대기',
+                      generating: '생성 중',
+                      succeeded: '생성 완료',
+                      cancelled: '취소됨',
+                      failed: '생성 실패',
+                    }[t.imageGeneration.status]
+                  }
+                  {t.imageGeneration.parentTurnId ? ' · 이전 이미지 요청에 연결됨' : ''}
+                </p>
+              )}
+              {t.confirmation && (
+                <button onClick={() => void confirmImage(t)}>확인 · 이미지 생성</button>
+              )}
+              {t.role === 'assistant' && t.status !== 'sent' && (
+                <p className={t.status === 'failed' ? 'error' : 'muted'} role="status">
+                  {statusText[t.status] ?? t.status}
+                  {t.reasonCode && reasons[t.reasonCode] ? ' · ' + reasons[t.reasonCode] : ''}
+                  {t.status === 'unknown'
+                    ? ' · 다시 보내면 중복될 수 있어요. 운영 화면에서 확인해 주세요.'
+                    : ''}
+                </p>
+              )}
+              {t.role === 'assistant' && (
+                <AnswerVersions
+                  turnId={t.id}
+                  own={(source(t)?.actorId ?? source(t)?.senderId) === user.id}
+                  revision={historyRevision}
+                  onChange={() => loadRef.current()}
+                />
+              )}
+              <div className="message-actions">
+                {t.role === 'user' && (t.actorId ?? t.senderId) === user.id && (
+                  <>
+                    <button
+                      onClick={() => {
+                        setEditing(t);
+                        setEditText(t.text);
+                      }}
+                    >
+                      수정
+                    </button>
+                    <button onClick={() => setRemoving(t)}>메시지 삭제</button>
+                  </>
+                )}
+                {t.status === 'sent' && <button onClick={() => setReply(t)}>답장</button>}
+                {t.role === 'assistant' && t.status === 'sent' && voice.capabilities.output && (
                   <button
                     onClick={() => {
-                      setEditing(t);
-                      setEditText(t.text);
+                      if (voice.playing === t.id) voice.stopPlayback();
+                      else void voice.play(t.id);
                     }}
                   >
-                    수정
+                    {voice.playing === t.id ? '재생 중지' : 'AI 음성으로 듣기'}
                   </button>
-                  <button onClick={() => setRemoving(t)}>메시지 삭제</button>
-                </>
-              )}
-              {t.status === 'sent' && <button onClick={() => setReply(t)}>답장</button>}
-              {t.role === 'assistant' && t.status === 'sent' && voice.capabilities.output && (
-                <button
-                  onClick={() => {
-                    if (voice.playing === t.id) voice.stopPlayback();
-                    else void voice.play(t.id);
-                  }}
-                >
-                  {voice.playing === t.id ? '재생 중지' : 'AI 음성으로 듣기'}
-                </button>
-              )}
-              {t.role === 'assistant' && source(t)?.senderId === user.id && (
-                <>
-                  {['queued', 'generating', 'checking'].includes(t.status) && (
-                    <button onClick={() => void action(t, 'cancel')}>취소</button>
-                  )}
-                  {['sent', 'failed', 'cancelled'].includes(t.status) && (
-                    <button onClick={() => void action(t, 'regenerate')}>
-                      {t.status === 'sent' ? '다시 생성' : '다시 보내기'}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </article>
-        ))}
+                )}
+                {t.role === 'assistant' && source(t)?.senderId === user.id && (
+                  <>
+                    {['queued', 'generating', 'checking'].includes(t.status) && (
+                      <button onClick={() => void action(t, 'cancel')}>취소</button>
+                    )}
+                    {['sent', 'failed', 'cancelled'].includes(t.status) && (
+                      <button onClick={() => void action(t, 'regenerate')}>
+                        {t.status === 'sent' ? '다시 생성' : '다시 보내기'}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
         <div ref={bottom} />
       </div>
       {notice && (

@@ -1,3 +1,5 @@
+import { AnswerVersions } from './answer-versions.js';
+import { answerContext } from './answer-context.js';
 import { mutateMessage } from './message-mutations.js';
 import { ModelJobs } from './model-jobs.js';
 import { Reactions } from './reactions.js';
@@ -423,6 +425,26 @@ export class Engine {
     if (turn && turn.status !== 'sent')
       this.store.put('turns', { ...turn, status: 'cancelled', text: '', pieces: undefined });
   }
+  answerVersions(id: string, actorId: string, cap: number, select = false) {
+    const turn = this.findTurn(id);
+    if (!turn) throw Error('Answer not found');
+    const worker = this.temporary.get(turn.roomId) ?? this,
+      room = worker.store.get<Room>('rooms', turn.roomId);
+    if (!room || !isMember(worker.store, room.id, actorId)) throw Error('Room not found');
+    const service = new AnswerVersions(worker.store, () => this.clock.now());
+    const result = select
+      ? service.activate(room, actorId, turn, cap)
+      : service.list(room, turn, cap);
+    if (select) {
+      this.provider.clearRoom?.(room.id);
+      if (worker !== this) {
+        const changed = worker.store.get<Room>('rooms', room.id);
+        if (changed) this.store.put('rooms', changed);
+      }
+      this.emit({ roomId: room.id, turnId: id, status: 'answer_selected', at: this.clock.now() });
+    }
+    return result;
+  }
   mutateOwnMessage(id: string, actorId: string, kind: 'edit' | 'delete', input: unknown) {
     const original = this.findTurn(id);
     if (!original) throw Error('Message not found');
@@ -588,7 +610,7 @@ export class Engine {
       }
       for (const table of ['settings', 'characters', 'character_revisions', 'members'] as const) {
         const runtime = (id: string) =>
-          /^(?:sequence:|state-event:|actor-interaction|last-participation:|autonomy-reservation:|autonomy-classifier-call:|participation-decision:)/u.test(
+          /^(?:sequence:|state-event:|actor-interaction|last-participation:|autonomy-reservation:|autonomy-classifier-call:|participation-decision:|answer-active:|message-mutation:)/u.test(
             id,
           );
         for (const row of engine.store.list(table))
@@ -597,7 +619,12 @@ export class Engine {
           if (table !== 'settings' || !runtime(row.id)) engine.store.put(table, row);
       }
       engine.store.put('rooms', existing);
-      return engine.receive(e, send, parentSignal);
+      const result = await engine.receive(e, send, parentSignal);
+      const current = this.store.get<Room>('rooms', existing.id),
+        childRoom = engine.store.get<Room>('rooms', existing.id);
+      if (current && childRoom && childRoom.policyVersion > current.policyVersion)
+        this.store.put('rooms', { ...current, policyVersion: childRoom.policyVersion });
+      return result;
     }
     return this.inbox.receive(
       e,
@@ -854,7 +881,7 @@ export class Engine {
         });
         const history = budgetHistory(
           recent(
-            this.store.list<Turn>('turns'),
+            answerContext(this.store, this.store.list<Turn>('turns')),
             room,
             at,
             cap,
@@ -1223,6 +1250,13 @@ export class Engine {
             deliveredPieces: 0,
           };
         this.store.put('turns', turn);
+        if (turn.status === 'sent' && !turn.deleted && turn.regeneratedFrom)
+          new AnswerVersions(this.store, () => this.clock.now()).activate(
+            room,
+            actorFor(this.store, e),
+            turn,
+            cap,
+          );
         if (turn.status === 'sent')
           this.store.put('settings', { id: 'last-participation:' + room.id, at });
         if (

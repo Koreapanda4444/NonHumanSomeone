@@ -158,7 +158,7 @@ export class MemoryService {
     sourceIds: string[],
     memoryId: string,
     now: number,
-    options: { preserveSegment?: boolean } = {},
+    options: { preserveSegment?: boolean; preserveTurnIds?: string[] } = {},
   ) {
     this.store.remove('settings', 'memory-vector:' + memoryId);
     const original =
@@ -188,6 +188,7 @@ export class MemoryService {
         t.contextSourceIds?.some((id) => affected.has(id)) ||
         t.memoryIds?.includes(memoryId)
       ) {
+        if (options.preserveTurnIds?.includes(t.id)) continue;
         affected.add(t.id);
         this.store.put('turns', {
           ...t,

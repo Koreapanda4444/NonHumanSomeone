@@ -1,3 +1,4 @@
+import { answerContext } from './answer-context.js';
 import { MemoryService } from './memory.js';
 import { isMember } from './scopes.js';
 import { z } from 'zod';
@@ -30,8 +31,7 @@ export class SummaryService {
   }
   refresh(context: ReadContext, includeIncomplete = false) {
     if (context.room.kind === 'temporary') return [];
-    const all = this.store
-        .list<Turn>('turns')
+    const all = answerContext(this.store, this.store.list<Turn>('turns'))
         .filter(
           (t) =>
             t.roomId === context.room.id &&

@@ -1230,3 +1230,19 @@ a {
   font-size: 12px;
   flex-shrink: 0;
 }
+.answer-versions {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.answer-versions section {
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 8px;
+}
+.answer-versions blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  max-height: 240px;
+  overflow: auto;
+}

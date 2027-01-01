@@ -115,6 +115,15 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     store.put('rooms', { ...r, policyVersion: r.policyVersion + 1 });
     res.json({ ok: true });
   });
+  function messageCap(req: Request, r: Room) {
+    return ceiling(
+      r.rating,
+      new CharacterCatalog(store).revision(r.characterId, r.revision).rating,
+      store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+      store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)?.value ??
+        0,
+    );
+  }
   function readableTurns(req: Request, r: Room) {
     const cap = ceiling(
       r.rating,
@@ -223,6 +232,15 @@ export function registerRooms(app: Express, deps: AppDependencies) {
         void (deps.track ? deps.track(cleanup) : cleanup).catch(() => {});
       }
       res.json(result);
+    });
+  for (const method of ['get', 'post'] as const)
+    app[method]('/api/v1/turns/:id/versions', (req, res) => {
+      const turn = engine.findTurn(param(req, 'id'));
+      if (!turn || turn.role !== 'assistant') throw new ApiError(404, 'Answer not found');
+      const room = roomAccess(deps, req, turn.roomId);
+      res.json(
+        engine.answerVersions(turn.id, req.user!.id, messageCap(req, room), method === 'post'),
+      );
     });
   app.post('/api/v1/turns/:id/cancel', (req, res) => {
     const id = param(req, 'id');

@@ -147,6 +147,21 @@ try {
   await page.locator('.search-results > button').first().click();
   await expect(page.locator('[data-role=user]').first()).toBeFocused();
   await page.getByText('메시지 검색', { exact: true }).click();
+  await page.getByRole('button', { name: '다시 생성', exact: true }).click();
+  await expect(page.locator('[data-role=assistant]')).toHaveCount(2);
+  await page
+    .locator('[data-role=assistant]')
+    .last()
+    .getByRole('button', { name: '답변 버전', exact: true })
+    .click();
+  const versions = page
+    .locator('[data-role=assistant]')
+    .last()
+    .getByRole('region', { name: '답변 버전 목록' });
+  await expect(versions).toContainText('2 / 2');
+  await versions.getByRole('button', { name: '이전 버전', exact: true }).click();
+  await versions.getByRole('button', { name: '이 답변을 활성화', exact: true }).click();
+  await expect(versions).toContainText('활성 답변');
   await page
     .locator('[data-role=user]')
     .first()
