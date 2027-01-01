@@ -64,6 +64,7 @@ export interface ImageGeneration {
 }
 export interface ImageJobContext {
   requestId: string;
+  allowed?: () => boolean;
   rootRequestId?: string;
   parentTurnId?: string;
   onState?: (state: ImageGeneration) => void;
@@ -76,6 +77,7 @@ export interface ImageResult {
   confirmation?: { kind: 'image'; text: string };
 }
 export class ImageController {
+  discard?: (actorId: string, id: string) => Promise<void>;
   management?: import('./image-settings.js').ImageManagement;
   defaults: ImageOptions = { format: 'auto', size: 'auto' };
   constructor(
@@ -166,6 +168,7 @@ export class ImageController {
     state('queued');
     try {
       input.signal?.throwIfAborted();
+      if (input.job?.allowed && !input.job.allowed()) throw Error('scope_changed');
       state('generating');
       const character =
         intent.subject === 'character' &&
@@ -195,11 +198,17 @@ export class ImageController {
       };
       const result = await provider.generate(imagePrompt(request), input.signal, options);
       input.signal?.throwIfAborted();
+      if (input.job?.allowed && !input.job.allowed()) throw Error('scope_changed');
       const mediaId = await this.save(input.actorId, input.room, result.bytes, result.mime, {
         requestId,
         rootRequestId,
         sourceTurnId: requestId + ':assistant',
       });
+      if (input.signal?.aborted || (input.job?.allowed && !input.job.allowed())) {
+        await this.discard?.(input.actorId, mediaId);
+        input.signal?.throwIfAborted();
+        throw Error('scope_changed');
+      }
       this.store.put('usage', {
         id,
         provider: provider.name + ':image',

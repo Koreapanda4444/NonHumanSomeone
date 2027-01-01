@@ -113,6 +113,7 @@ export class Engine {
         signal: AbortSignal,
         job?: import('./images.js').ImageJobContext,
       ) => Promise<import('./images.js').ImageResult | undefined>;
+      mediaAllowed?: (turn: Turn, event: IncomingEvent, room: Room) => boolean;
       reaction?: (
         event: IncomingEvent,
         actorId: string,
@@ -291,6 +292,7 @@ export class Engine {
         const source = this.sourceEvent(turn.sourceEventId);
         return (
           source &&
+          (!this.options.mediaAllowed || this.options.mediaAllowed(turn, source, room)) &&
           (turn.behavior !== 'REACT' ||
             new Reactions(this.store).enabled(actorFor(this.store, source), room)) &&
           isMember(this.store, room.id, actorFor(this.store, source)) &&
@@ -887,6 +889,7 @@ export class Engine {
               : (confirmation?.result ??
                 (await this.options.image?.(confirmation?.event ?? e, room, abort.signal, {
                   requestId: record.id,
+                  allowed: () => this.deliveryAllowed(turn),
                   rootRequestId:
                     imageFollowup?.turn.imageGeneration?.rootRequestId ??
                     (e.regeneratedFrom

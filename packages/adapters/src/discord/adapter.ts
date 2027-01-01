@@ -1,3 +1,4 @@
+import { receiveRemoteMedia, type RemoteAttachment } from '../remote-media.js';
 import { DeliveryCancelled } from '../../../core/src/outbox.js';
 import { TypingLease } from '../../../core/src/delivery-timing.js';
 import { compositionSettings } from '../../../core/src/message-composition.js';
@@ -40,6 +41,7 @@ export interface DiscordInput {
   roles?: string[];
   voiceChannelId?: string;
   voiceParticipants?: string[];
+  attachments?: RemoteAttachment[];
   send: (text: string, reply?: boolean) => Promise<string>;
   typing?: () => Promise<void>;
   react?: (emoji: string) => Promise<void>;
@@ -67,7 +69,9 @@ export function discordEvent(input: DiscordInput, at: number): IncomingEvent {
     threadId: input.threadId,
     guildId: input.guildId,
     senderId: input.senderId,
-    text: input.text.replace(new RegExp(`<@!?${input.accountId}>`, 'g'), '').trim(),
+    text:
+      input.text.replace(new RegExp(`<@!?${input.accountId}>`, 'g'), '').trim() ||
+      (input.attachments?.length ? '첨부파일을 함께 확인해줘.' : ''),
     occurredAt: at,
     direct: !input.guildId,
     mentioned: input.mentionTargets
@@ -95,6 +99,7 @@ export class DiscordAdapter {
     readonly policy: DiscordPolicy,
     delay = 1500,
     readonly media?: MediaService,
+    readonly mediaTransport: typeof fetch = fetch,
   ) {
     this.bursts = new BurstBuffer(delay);
   }
@@ -119,7 +124,19 @@ export class DiscordAdapter {
     if (text) await input.send(text);
     return text;
   }
-  async handle(input: DiscordInput) {
+  private pendingMedia = new Map<
+    string,
+    Promise<import('../../../core/src/engine.js').Turn | string | undefined>
+  >();
+  handle(input: DiscordInput) {
+    const key = JSON.stringify([input.accountId, input.id]);
+    const prior = this.pendingMedia.get(key);
+    if (prior) return prior;
+    const work = this.process(input).finally(() => this.pendingMedia.delete(key));
+    this.pendingMedia.set(key, work);
+    return work;
+  }
+  private async process(input: DiscordInput) {
     if (this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
     const event = discordEvent(input, this.engine.clock.now());
@@ -130,6 +147,21 @@ export class DiscordAdapter {
     const settings = new DiscordSettings(this.engine.store);
     if (input.guildId && settings.get(input.guildId).disabled) return;
     this.prepareRoom(event);
+    if (input.attachments?.length) {
+      const received = this.media
+        ? await receiveRemoteMedia(
+            this.engine,
+            this.media,
+            event,
+            input.attachments,
+            this.mediaTransport,
+          )
+        : {
+            attachments: [],
+            attachmentIssues: [{ index: 0, reason: '첨부 파일 저장소가 설정되지 않았어.' }],
+          };
+      Object.assign(event, received);
+    }
     const merged = await this.bursts.push(event);
     if (!merged) return;
     const root = eventKey(merged) + ':assistant',

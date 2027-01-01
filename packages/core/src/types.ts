@@ -17,6 +17,10 @@ export const incomingSchema = z
     conversation: conversationPreferenceSchema.optional(),
     imageConfirmed: z.boolean().default(false),
     regeneratedFrom: z.string().optional(),
+    attachmentIssues: z
+      .array(z.object({ index: z.number().int().min(0), reason: z.string().max(300) }))
+      .max(6)
+      .optional(),
     kind: z.enum(['message', 'command', 'reaction', 'audio', 'system']).default('message'),
     text: z.string().max(20000).default(''),
     attachments: z

@@ -39,7 +39,21 @@ export class BurstBuffer {
             ...new Set(g.events.flatMap((event) => event.sourceEventIds ?? [event.eventId])),
           ],
           text: g.events.map((x) => x.text).join('\n'),
-          attachments: g.events.flatMap((x) => x.attachments),
+          attachments:
+            g.events.flatMap((x) => x.attachments).length <= 5
+              ? g.events.flatMap((x) => x.attachments)
+              : [],
+          attachmentIssues: [
+            ...g.events.flatMap((x) => x.attachmentIssues ?? []),
+            ...(g.events.flatMap((x) => x.attachments).length > 5
+              ? [
+                  {
+                    index: 0,
+                    reason: '연속 메시지의 첨부 파일은 합쳐서 최대 5개까지야. 나눠서 다시 보내줘.',
+                  },
+                ]
+              : []),
+          ].slice(0, 6),
         };
         g.waiters.forEach((w, i) => w.resolve(i === 0 ? merged : undefined));
       });

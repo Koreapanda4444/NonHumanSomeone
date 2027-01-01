@@ -85,3 +85,37 @@ delete your interaction timestamps/topics and control automatic participation.
 Discord `!preference status|reset|address|speech|jokes|length` uses the same store;
 the slash registration specification includes the same handler. Linking an
 account is not consent to share memories, and unlinking invalidates pending work.
+
+## Images and attachments
+
+A conversation accepts up to five files, including up to four images, with a
+10 MiB limit per file and 20 MiB total. PNG, JPEG and WebP can be sent to an
+image-capable conversation model only after the owner explicitly enables that
+model's image input. A failed file blocks the complete batch and identifies its
+position. Files can be reordered before sending in the web composer.
+
+Discord attachments and Instagram image attachments enter the same protected
+file store. Native attachment URLs must use the platform CDN over HTTPS; redirects,
+unsupported origins, mismatched content and oversized downloads are rejected.
+A platform's remote download URL can expire before processing. Re-send the file
+when the conversation reports an unavailable attachment. Other Instagram shared
+post or reel types are reported as unsupported rather than treated as an image.
+
+The web image history lists only the selected room's accessible, unexpired
+images. Generated images link to their request. Owners can delete their assets or
+shorten retention; previous signed links stop working when access is revoked.
+Temporary conversations do not retain an image history. External platforms may
+have already retained a delivered copy; deleting NHS storage cannot retract it.
+
+Image generation has its own provider, model, supported format/size and call
+limit in Operations. Opening settings does not generate an image. Character
+portraits use the appearance in the room's selected character revision. These
+references express the intended appearance; consistency still requires reviewing
+actual generated images. Confirmation, progress, cancellation and regeneration
+are displayed in the existing message history. Cancellation prevents a late
+result from being delivered.
+
+Room settings can allow approved emoji, GIF and image-sticker reactions, or
+turn reactions off for the current user. GIF and image-sticker delivery uses
+attachments on Web and Discord. Instagram uses text when that attachment type
+is unsupported. An uncertain delivery is not automatically repeated.

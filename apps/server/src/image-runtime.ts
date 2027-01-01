@@ -57,6 +57,16 @@ export function configureImages(
     undefined,
     Number.isInteger(daily) && daily > 0 ? daily : 10,
   );
+  controller.discard = (actor, id) => media.delete(actor, id);
+  engine.options.mediaAllowed = (turn, event, room) => {
+    try {
+      for (const id of [...event.attachments.map((a) => a.id), ...(turn.attachmentIds ?? [])])
+        if (media.metadata(actorFor(engine.store, event), id).roomId !== room.id) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const build = (name: 'openai' | 'gemini', modelId: string) => {
     if (!/^[-\w.]+$/.test(modelId)) throw Error('Image model ID required');
     const credential = name === 'openai' ? openaiKey : geminiKey;

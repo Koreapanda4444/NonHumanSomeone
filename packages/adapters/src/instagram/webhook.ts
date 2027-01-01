@@ -1,3 +1,4 @@
+import { remoteAttachmentSchema, type RemoteAttachment } from '../remote-media.js';
 import { Links } from '../../../core/src/links.js';
 import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -12,6 +13,15 @@ const message = z.object({
     .object({
       mid: id,
       text: z.string().max(20000).optional(),
+      attachments: z
+        .array(
+          z.object({
+            type: z.string().max(40),
+            payload: z.object({ url: z.string().url().max(8000).optional() }),
+          }),
+        )
+        .max(5)
+        .optional(),
       is_echo: z.boolean().optional(),
       is_self: z.boolean().optional(),
       is_deleted: z.boolean().optional(),
@@ -39,6 +49,7 @@ export interface InstagramReceipt {
   status: 'received' | 'processing' | 'done' | 'failed';
   receivedAt: number;
   commandResult?: string;
+  remoteAttachments?: RemoteAttachment[];
 }
 export class InstagramWebhook {
   constructor(
@@ -78,7 +89,7 @@ export class InstagramWebhook {
         for (const event of events) {
           if (
             !event.message ||
-            !event.message.text ||
+            (!event.message.text && !event.message.attachments?.length) ||
             event.message.is_echo ||
             event.message.is_self ||
             event.message.is_deleted ||
@@ -94,7 +105,7 @@ export class InstagramWebhook {
             roomId: event.sender.id,
             senderId: event.sender.id,
             occurredAt: event.timestamp,
-            text: event.message.text,
+            text: event.message.text || '첨부파일을 함께 확인해줘.',
             direct: true,
           });
           const key = 'instagram-webhook:' + eventKey(normalized);
@@ -117,6 +128,17 @@ export class InstagramWebhook {
             event: normalized,
             status: 'received',
             receivedAt: this.now(),
+            ...(event.message.attachments?.length
+              ? {
+                  remoteAttachments: event.message.attachments.map((a, i) =>
+                    remoteAttachmentSchema.parse({
+                      url: a.payload.url ?? 'https://unsupported.invalid/',
+                      name: 'instagram-' + (i + 1),
+                      type: a.type,
+                    }),
+                  ),
+                }
+              : {}),
             ...(commandResult ? { commandResult } : {}),
           };
           this.store.put('inbox', receipt);

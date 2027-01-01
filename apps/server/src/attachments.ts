@@ -20,6 +20,7 @@ export async function prepareAttachments(
     issues,
     blocked: issues.map((x) => `첨부 ${x.index}: ${x.reason}`).join('\n'),
   });
+  if (event.attachmentIssues?.length) return blocked(event.attachmentIssues);
   if (event.attachments.length > 5)
     return blocked([{ index: 0, reason: '파일은 최대 5개까지 첨부할 수 있어.' }]);
   const issues: { index: number; reason: string }[] = [];

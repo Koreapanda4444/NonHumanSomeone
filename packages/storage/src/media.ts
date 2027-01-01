@@ -123,6 +123,16 @@ export class MediaService {
     if (room.kind === 'temporary') this.ephemeral.set(id, { media, bytes: Buffer.from(bytes) });
     else {
       await this.backend.put(id, bytes, mime);
+      const current = this.store.get<Room>('rooms', roomId);
+      if (
+        !current ||
+        current.policyVersion !== room.policyVersion ||
+        current.segment !== room.segment ||
+        !isMember(this.store, roomId, ownerId)
+      ) {
+        await this.backend.remove(id);
+        throw Error('File destination revoked during upload');
+      }
       this.store.put('media', media);
     }
     return media;

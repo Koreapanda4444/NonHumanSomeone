@@ -1,3 +1,4 @@
+import { receiveRemoteMedia, type RemoteAttachment } from '../remote-media.js';
 import { deliveryGap } from '../../../core/src/delivery-timing.js';
 import { compositionSettings } from '../../../core/src/message-composition.js';
 import { platformChunks } from '../../../core/src/message-composition.js';
@@ -20,6 +21,7 @@ export class InstagramAdapter {
     readonly engine: Engine,
     readonly webhook: InstagramWebhook,
     readonly clients: Map<string, InstagramClient>,
+    readonly mediaTransport: typeof fetch = fetch,
   ) {
     for (const r of engine.store.list<InstagramReceipt>('inbox'))
       if (r.id.startsWith('instagram-webhook:') && r.status === 'processing')
@@ -100,8 +102,25 @@ export class InstagramAdapter {
     }
     return remoteId;
   }
-  async handle(event: IncomingEvent) {
+  async handle(event: IncomingEvent, remoteAttachments: RemoteAttachment[] = []) {
     if (this.engine.isStopping) return;
+    if (remoteAttachments.length && !this.engine.inbox.has(event)) {
+      event = {
+        ...event,
+        ...(this.media
+          ? await receiveRemoteMedia(
+              this.engine,
+              this.media,
+              event,
+              remoteAttachments,
+              this.mediaTransport,
+            )
+          : {
+              attachments: [],
+              attachmentIssues: [{ index: 0, reason: '첨부 파일 저장소가 설정되지 않았어.' }],
+            }),
+      };
+    }
     if (event.text.trim().startsWith('!')) {
       await this.send(event, '설정과 기억 관리는 연결한 웹 화면에서 해줘.');
       return;
@@ -129,15 +148,21 @@ export class InstagramAdapter {
         }
         try {
           if (receipt.commandResult) await this.send(receipt.event, receipt.commandResult);
-          else await this.handle(receipt.event);
+          else await this.handle(receipt.event, receipt.remoteAttachments);
           const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
-          if (current) this.engine.store.put('inbox', { ...current, status: 'done' });
+          if (current)
+            this.engine.store.put('inbox', {
+              ...current,
+              remoteAttachments: undefined,
+              status: 'done',
+            });
         } catch {
           const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
           if (current)
             this.engine.store.put('inbox', {
               ...current,
               status: 'failed',
+              remoteAttachments: undefined,
               reasonCode: 'processing_failed',
             });
         }

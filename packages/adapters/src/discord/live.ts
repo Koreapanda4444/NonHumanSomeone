@@ -117,6 +117,12 @@ export async function connectDiscord(
           parentChannelId: m.channel.isThread() ? (m.channel.parentId ?? undefined) : undefined,
           threadId: m.channel.isThread() ? m.channelId : undefined,
           text: m.content,
+          attachments: [...m.attachments.values()].map((a) => ({
+            url: a.url,
+            name: a.name,
+            mime: a.contentType ?? undefined,
+            size: a.size,
+          })),
           mentioned: m.mentions.users.has(client.user.id),
           mentionTargets: [...m.mentions.users.keys()],
           replyAuthorId: reference?.author.id,
