@@ -1,3 +1,4 @@
+import { InstagramDiagnostics } from './InstagramDiagnostics.js';
 import { OperationsOverview } from './OperationsOverview.js';
 import { Dialog } from './Dialog.js';
 import { ModelDiagnostics } from './ModelDiagnostics.js';
@@ -205,6 +206,7 @@ export function OperationsPage() {
           ))}
         </ul>
       </section>
+      <InstagramDiagnostics />
       <div className="character-grid">
         {Object.entries(status?.platforms ?? {}).map(([name, p]) => (
           <section className="card" key={name}>

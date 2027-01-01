@@ -36,6 +36,7 @@ export const owner = (req: Request, _res: Response, next: NextFunction) =>
 export interface AppDependencies {
   signal?: AbortSignal;
   diagnosticSimulation?: boolean;
+  instagramDiagnostics?: import('./instagram-diagnostics.js').InstagramDiagnostics;
   providerTransport?: import('../../../packages/providers/src/http.js').Fetch;
   track?: <T>(job: Promise<T>) => Promise<T>;
   store: Repository;

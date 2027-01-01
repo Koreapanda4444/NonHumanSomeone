@@ -1,3 +1,4 @@
+import { InstagramDiagnostics } from './instagram-diagnostics.js';
 import { ModelDiagnostics } from './model-diagnostics.js';
 import { Fallbacks } from '../../../packages/core/src/fallbacks.js';
 import { BudgetService, budgetLimitsSchema } from '../../../packages/core/src/budgets.js';
@@ -37,6 +38,24 @@ import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
   const diagnostics = new ModelDiagnostics(deps);
+  const instagramDiagnostics = deps.instagramDiagnostics ?? new InstagramDiagnostics();
+  app.get('/api/v1/admin/instagram/diagnostics', owner, (_req, res) =>
+    res.json(instagramDiagnostics.snapshot()),
+  );
+  app.post(
+    '/api/v1/admin/instagram/diagnostics',
+    owner,
+    tracked(deps, async (req, res) => {
+      const input = z
+        .object({
+          mode: z.enum(['mock', 'account']).default('mock'),
+          allowActualRead: z.boolean().default(false),
+        })
+        .strict()
+        .parse(req.body);
+      res.json(await instagramDiagnostics.run(input.mode, input.allowActualRead));
+    }),
+  );
   app.get('/api/v1/admin/models/diagnostics', owner, (_req, res) =>
     res.json(diagnostics.snapshot()),
   );

@@ -393,6 +393,17 @@ try {
   const overview = page.locator('.operational-overview');
   await expect(overview.getByRole('heading', { name: '운영 집계', exact: true })).toBeVisible();
   await responsive('operations');
+  const instagramDiagnostics = page.locator('.instagram-diagnostics');
+  await expect(instagramDiagnostics).toContainText('unconfigured');
+  await instagramDiagnostics
+    .getByRole('button', { name: 'Instagram 모의 왕복 시험', exact: true })
+    .click();
+  await expect(instagramDiagnostics.getByRole('status')).toContainText('mock · passed · 모의 검증');
+  await expect(instagramDiagnostics.getByRole('status')).toContainText('unverified');
+  await expect(
+    instagramDiagnostics.getByRole('button', { name: 'Instagram 계정 읽기 진단', exact: true }),
+  ).toBeDisabled();
+
   await page.getByLabel('운영 플랫폼', { exact: true }).selectOption('web');
   await page.getByLabel('운영 작업', { exact: true }).selectOption('text');
   await page.getByRole('button', { name: '운영 필터 적용', exact: true }).click();
