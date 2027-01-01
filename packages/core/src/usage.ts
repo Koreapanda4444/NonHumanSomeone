@@ -1,3 +1,4 @@
+import { BudgetService, usageReservationSchema, type UsageReservation } from './budgets.js';
 import { Pricebook } from './pricing.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
@@ -56,6 +57,8 @@ export interface UsageRecord extends UsageObservation {
   seconds?: number;
   attempt?: number;
   priceVersionId?: string | null;
+  reservation?: UsageReservation;
+  budgetState?: 'reserved' | 'settled' | 'uncertain';
 }
 export class UsageLedger {
   constructor(
@@ -73,38 +76,56 @@ export class UsageLedger {
       kind?: string;
       seconds?: number;
       attempt?: number;
+      reservation?: UsageReservation;
     },
     observation: Partial<UsageObservation> = {},
   ) {
-    const id = input.id ?? randomUUID(),
-      c = input.context;
-    const row: UsageRecord = {
-      id,
-      provider: input.provider,
-      providerId: input.providerId ?? input.provider,
-      model: input.model ?? null,
-      task: input.task,
-      kind: input.kind,
-      at: this.now(),
-      tokens: 0,
-      status: 'reserved',
-      actorId: c?.actorId,
-      roomId: c?.temporary ? undefined : c?.roomId,
-      characterId: c?.characterId,
-      requestId: c?.temporary ? undefined : c?.requestId,
-      seconds: input.seconds,
-      attempt: input.attempt,
-      ...usageObservationSchema.parse(observation),
-      priceVersionId:
-        new Pricebook(this.store).lookup(
-          input.providerId ?? input.provider,
-          input.model,
-          input.task,
-          this.now(),
-        )?.id ?? null,
-    };
-    this.store.put('usage', row);
-    return row;
+    input.reservation = usageReservationSchema.parse(input.reservation ?? {});
+    return this.store.transaction(() => {
+      const id = input.id ?? randomUUID(),
+        c = input.context;
+      const row: UsageRecord = {
+        id,
+        provider: input.provider,
+        providerId: input.providerId ?? input.provider,
+        model: input.model ?? null,
+        task: input.task,
+        kind: input.kind,
+        at: this.now(),
+        tokens: 0,
+        status: 'reserved',
+        actorId: c?.actorId,
+        roomId: c?.temporary ? undefined : c?.roomId,
+        characterId: c?.characterId,
+        requestId: c?.temporary ? undefined : c?.requestId,
+        seconds: input.seconds,
+        attempt: input.attempt,
+        ...usageObservationSchema.parse(observation),
+        priceVersionId:
+          new Pricebook(this.store).lookup(
+            input.providerId ?? input.provider,
+            input.model,
+            input.task,
+            this.now(),
+          )?.id ?? null,
+      };
+      const reserved = {
+        ...row,
+        ...{
+          inputTokens: input.reservation?.inputTokens ?? row.inputTokens,
+          outputTokens: input.reservation?.outputTokens ?? row.outputTokens,
+          totalTokens: input.reservation?.totalTokens ?? row.totalTokens,
+          images: input.reservation?.images ?? row.images,
+          audioSeconds: input.reservation?.audioSeconds ?? row.audioSeconds,
+        },
+      };
+      const cost = new Pricebook(this.store).estimate(reserved);
+      row.reservation = { ...input.reservation, cost: cost.amount, currency: cost.currency };
+      row.budgetState = 'reserved';
+      new BudgetService(this.store).check(row);
+      this.store.put('usage', row);
+      return row;
+    });
   }
   observe(id: string, observation: Partial<UsageObservation>, tokens?: number) {
     const current = this.store.get<UsageRecord>('usage', id);
@@ -131,6 +152,11 @@ export class UsageLedger {
     const next = {
       ...current,
       status,
+      budgetState: [current.totalTokens, current.images, current.audioSeconds].some(
+        (v) => v !== null && v !== undefined,
+      )
+        ? ('settled' as const)
+        : ('uncertain' as const),
       durationMs: Math.max(0, this.now() - current.at),
       ...(category && /^[a-z_]{1,60}$/.test(category) ? { category } : {}),
     };

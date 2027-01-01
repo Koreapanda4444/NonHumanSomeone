@@ -49,6 +49,24 @@ export class GovernedProvider implements TextProvider {
           task: input.purpose ?? 'text',
           context: input.context,
           attempt: attempt + 1,
+          reservation: input.budget ?? {
+            inputTokens:
+              Buffer.byteLength(
+                input.system + input.messages.map((m) => m.content).join(''),
+                'utf8',
+              ) +
+              2048 +
+              (input.media?.reduce((n, m) => n + m.data.length, 0) ?? 0),
+            outputTokens: input.maxTokens,
+            totalTokens:
+              Buffer.byteLength(
+                input.system + input.messages.map((m) => m.content).join(''),
+                'utf8',
+              ) +
+              2048 +
+              (input.media?.reduce((n, m) => n + m.data.length, 0) ?? 0) +
+              input.maxTokens,
+          },
         });
       });
       try {

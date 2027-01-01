@@ -105,6 +105,7 @@ export interface ModelContext {
 export interface ModelInput {
   purpose?: 'text' | 'classification' | 'summary' | 'extraction';
   context?: ModelContext;
+  budget?: import('./budgets.js').UsageReservation;
   system: string;
   messages: { role: 'user' | 'assistant'; content: string; senderId?: string }[];
   maxTokens: number;

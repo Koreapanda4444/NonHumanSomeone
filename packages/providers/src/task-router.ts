@@ -52,6 +52,11 @@ export class TaskRouter implements TextProvider {
     if (input.media?.length && !raw.supportsVision) throw new ProviderError('unsupported_vision');
     return new GovernedProvider(raw, this.store, this.dailyCalls).generate({
       ...input,
+      budget: {
+        inputTokens: entry.contextTokens,
+        outputTokens: Math.min(input.maxTokens, entry.maxOutputTokens),
+        totalTokens: entry.contextTokens + Math.min(input.maxTokens, entry.maxOutputTokens),
+      },
       maxTokens: Math.min(input.maxTokens, entry.maxOutputTokens),
     });
   }

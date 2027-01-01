@@ -63,6 +63,7 @@ export class SpeechService {
           task: kind,
           kind: 'speech',
           seconds,
+          reservation: { audioSeconds: seconds },
           context: {
             actorId,
             roomId: room.id,

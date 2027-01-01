@@ -27,6 +27,10 @@ export class OllamaEmbeddings implements EmbeddingPort {
         model: this.model,
         task: 'embedding',
         kind: 'embedding',
+        reservation: {
+          inputTokens: texts.reduce((n, t) => n + Buffer.byteLength(t, 'utf8') + 1024, 0),
+          totalTokens: texts.reduce((n, t) => n + Buffer.byteLength(t, 'utf8') + 1024, 0),
+        },
         context,
       });
     try {

@@ -1,3 +1,4 @@
+import { BudgetService } from '../../../packages/core/src/budgets.js';
 import { configuredModels } from './model-runtime.js';
 import { compatibleConnectionSchema } from '../../../packages/core/src/compatible-models.js';
 import { ollamaConnectionSchema } from '../../../packages/core/src/local-models.js';
@@ -82,6 +83,7 @@ export async function start() {
           stream: config.compatibleStream,
         }),
       });
+    new BudgetService(store).recover();
     const engine = new Engine(store, configuredModels(store, config), undefined, {
       historyLimit: config.HISTORY_LIMIT,
       ttlDays: config.MEMORY_TTL_DAYS,

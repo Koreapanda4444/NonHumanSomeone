@@ -165,6 +165,7 @@ export class ImageController {
         model: provider.model,
         task: 'image',
         kind: 'image',
+        reservation: { images: 1 },
         context: {
           actorId: input.actorId,
           roomId: input.room.id,

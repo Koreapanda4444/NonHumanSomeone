@@ -1,3 +1,4 @@
+import { Budgets } from './Budgets.js';
 import { Pricing } from './Pricing.js';
 import { ImageSettings } from './ImageSettings.js';
 import { useTimezone } from './Timezone.js';
@@ -353,6 +354,7 @@ export function OperationsPage() {
           이미지 생성 사용
         </label>
       </section>
+      <Budgets admin />
       <Pricing />
       <ImageSettings />
       <section className="card">

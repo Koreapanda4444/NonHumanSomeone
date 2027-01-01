@@ -1,3 +1,4 @@
+import { BudgetService, budgetLimitsSchema } from '../../../packages/core/src/budgets.js';
 import { Pricebook } from '../../../packages/core/src/pricing.js';
 import { usageTotals, type UsageRecord } from '../../../packages/core/src/usage.js';
 import { ModelRoutes } from '../../../packages/core/src/model-routing.js';
@@ -33,6 +34,20 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/budgets', owner, (_req, res) =>
+    res.json({ rules: new BudgetService(store).rules(), timezone: new Timezones(store).server() }),
+  );
+  app.put('/api/v1/admin/budgets', owner, (req, res) =>
+    res.json(new BudgetService(store).put(req.body)),
+  );
+  app.get('/api/v1/budgets', (req, res) => {
+    const own = new BudgetService(store).own(req.user!.id, deps.now?.() ?? Date.now());
+    res.json({ ...own, usage: usageTotals(own.usage) });
+  });
+  app.put('/api/v1/budgets', (req, res) => {
+    const value = budgetLimitsSchema.parse(req.body);
+    res.json(new BudgetService(store).put({ ...value, scope: 'personal', actorId: req.user!.id }));
+  });
   app.get('/api/v1/admin/pricing', owner, (_req, res) => res.json(new Pricebook(store).list()));
   app.post('/api/v1/admin/pricing', owner, (req, res) =>
     res.status(201).json(new Pricebook(store, deps.now ?? Date.now).add(req.body)),

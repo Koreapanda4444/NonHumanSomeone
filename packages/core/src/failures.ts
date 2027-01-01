@@ -8,6 +8,9 @@ export function failureText(code?: string) {
   if (code === 'billing')
     return 'AI 공급자의 결제 또는 잔액 문제로 답변할 수 없어. 관리자에게 확인을 부탁해줘.';
   if (code === 'authentication') return 'AI 공급자의 인증 설정을 확인해야 해. 관리자에게 알려줘.';
+  if (code === 'quota_exceeded') return '설정한 사용량 또는 비용 예산에 도달했어. 한도를 확인해줘.';
+  if (code === 'quota_cost_unknown' || code === 'quota_usage_unknown')
+    return '미확인 사용량이나 단가가 있어 남은 예산을 안전하게 계산할 수 없어. 설정과 호출 기록을 확인해줘.';
   if (code === 'daily_limit') return '오늘의 호출 한도에 도달했어. 나중에 다시 말해줘.';
   if (code === 'rating_input' || code === 'rating_output')
     return '이 대화의 표현 범위 안에서 요청을 바꿔줘.';
@@ -27,6 +30,9 @@ export async function sendFailure(
       'billing',
       'authentication',
       'daily_limit',
+      'quota_exceeded',
+      'quota_cost_unknown',
+      'quota_usage_unknown',
       'invalid_response',
       'rating_input',
       'rating_output',
