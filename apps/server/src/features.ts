@@ -1,3 +1,4 @@
+import { DiscordSettings } from '../../../packages/adapters/src/discord/settings.js';
 import { registerCharacterTools } from './character-tools.js';
 import { ModelJobs } from '../../../packages/core/src/model-jobs.js';
 import { Reactions, reactionAssetsSchema } from '../../../packages/core/src/reactions.js';
@@ -215,7 +216,11 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       .strict()
       .parse(req.body);
     store.transaction(() => {
-      if (input.characterId) chars.bind(room.id, input.characterId, input.revision);
+      if (input.characterId) {
+        if (room.platform === 'discord' && room.guildId)
+          new DiscordSettings(store).bindRoom(room, input.characterId, input.revision);
+        else chars.bind(room.id, input.characterId, input.revision);
+      }
       const current = store.get<typeof room>('rooms', room.id)!;
       store.put('rooms', {
         ...current,

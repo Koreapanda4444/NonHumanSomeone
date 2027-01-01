@@ -12,7 +12,7 @@ import {
 } from '../../../packages/core/src/participation-preferences.js';
 import { autonomyLimitsSchema } from '../../../packages/core/src/autonomy-quota.js';
 import { isMember } from '../../../packages/core/src/scopes.js';
-import { roomAccess } from './rooms.js';
+import { roomAccess, mayManageRoom } from './rooms.js';
 import { ApiError, type AppDependencies } from './app.js';
 export function registerParticipation(app: Express, deps: AppDependencies) {
   const { store, engine } = deps,
@@ -49,7 +49,10 @@ export function registerParticipation(app: Express, deps: AppDependencies) {
       store.get<{ id: string; limits: unknown }>('settings', 'autonomy-limits:room:' + room.id)
         ?.limits ?? null,
     personal: preferences.status(req.user!.id, room),
-    mayManage: room.ownerId === req.user!.id || req.user!.role === 'owner',
+    mayManage:
+      room.platform === 'discord' && room.guildId
+        ? mayManageRoom(req.user!, room)
+        : room.ownerId === req.user!.id || req.user!.role === 'owner',
     affectedRooms: affected(room).map((r) => ({
       id: isMember(store, r.id, req.user!.id) ? r.id : null,
       name: isMember(store, r.id, req.user!.id) ? r.name : '이름 비공개 스레드',
@@ -60,7 +63,11 @@ export function registerParticipation(app: Express, deps: AppDependencies) {
   );
   app.patch('/api/v1/rooms/:id/participation', (req, res) => {
     const room = roomAccess(deps, req);
-    if (room.ownerId !== req.user!.id && req.user!.role !== 'owner')
+    if (
+      room.platform === 'discord' && room.guildId
+        ? !mayManageRoom(req.user!, room)
+        : room.ownerId !== req.user!.id && req.user!.role !== 'owner'
+    )
       throw new ApiError(403, 'Room management permission required');
     const input = z
       .object({

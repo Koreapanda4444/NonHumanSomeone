@@ -2,7 +2,7 @@ import { Attachment } from './Attachment.js';
 import type { ModelEntry } from '../../../packages/core/src/models.js';
 import { useEffect, useRef, useState } from 'react';
 import { api, uploadFile, errorText, type User } from './api.js';
-import type { Room } from './Workspace.js';
+import { mayManageRoom, type Room } from './Workspace.js';
 import type { Character } from '../../../packages/core/src/characters.js';
 type Record = Character & { revision: number; active: boolean; characterId?: string };
 const blank = (): Character => ({
@@ -425,7 +425,7 @@ export function CharactersPage({
               <button disabled={busy} onClick={() => open(c)}>
                 {owner ? '편집 · 미리보기' : '설정 · 미리보기'}
               </button>
-              {room?.ownerId === user.id && c.active && (
+              {room && mayManageRoom(user, room) && c.active && (
                 <button
                   onClick={() => {
                     void api(`/rooms/${room.id}/settings`, 'PATCH', { characterId: c.id })

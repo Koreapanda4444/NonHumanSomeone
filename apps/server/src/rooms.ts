@@ -14,6 +14,11 @@ import { isMember } from '../../../packages/core/src/scopes.js';
 import { incomingSchema, eventKey } from '../../../packages/core/src/types.js';
 import type { Turn } from '../../../packages/core/src/engine.js';
 export const param = (req: Request, name: string) => String(req.params[name] ?? '');
+export function mayManageRoom(user: { id: string; role: string }, room: Room) {
+  return room.platform === 'discord' && room.guildId
+    ? user.role === 'owner'
+    : room.ownerId === user.id;
+}
 export function roomAccess(
   deps: AppDependencies,
   req: Request,
@@ -22,7 +27,13 @@ export function roomAccess(
 ) {
   const r = deps.store.get<Room>('rooms', id);
   if (!r || !isMember(deps.store, id, req.user!.id)) throw new ApiError(404, 'Room not found');
-  if (manage && r.ownerId !== req.user!.id) throw new ApiError(403, 'Room owner required');
+  if (manage && !mayManageRoom(req.user!, r))
+    throw new ApiError(
+      403,
+      r.platform === 'discord' && r.guildId
+        ? 'Discord guild management in Web requires the NHS operator; use Discord commands to verify delegated roles'
+        : 'Room owner required',
+    );
   return r;
 }
 export function registerRooms(app: Express, deps: AppDependencies) {

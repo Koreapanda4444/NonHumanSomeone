@@ -25,6 +25,11 @@ export interface Room {
   externalRoomId?: string;
   accountId?: string;
 }
+export function mayManageRoom(user: User, room: Room) {
+  return room.platform === 'discord' && room.guildId
+    ? user.role === 'owner'
+    : room.ownerId === user.id;
+}
 export function RoomSettings({
   room,
   user,
@@ -64,14 +69,14 @@ export function RoomSettings({
         <div className="toolbar" key={m.id}>
           <span>{directory.find((d) => d.id === m.userId)?.name ?? m.userId}</span>
           <span className="badge">{m.role}</span>
-          {room.ownerId === user.id && m.userId !== room.ownerId && (
+          {mayManageRoom(user, room) && m.userId !== room.ownerId && (
             <button onClick={() => change(`/rooms/${room.id}/members/${m.userId}`, 'DELETE')}>
               제외
             </button>
           )}
         </div>
       ))}
-      {room.kind === 'group' && room.ownerId === user.id && (
+      {room.kind === 'group' && mayManageRoom(user, room) && (
         <label>
           참여자 추가
           <select
@@ -332,7 +337,7 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
             {room.archived ? '보관 해제' : '보관'}
           </button>
         </div>
-        {room.ownerId === user.id && (
+        {mayManageRoom(user, room) && (
           <div className="toolbar">
             <button onClick={() => setDeleting(true)}>삭제</button>
           </div>

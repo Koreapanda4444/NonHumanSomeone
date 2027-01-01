@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, errorText, type User } from './api.js';
-import type { Room } from './Workspace.js';
+import { mayManageRoom, type Room } from './Workspace.js';
 import { useTimezone } from './Timezone.js';
 const labels: { [key: string]: string } = {
   joy: '기쁨',
@@ -73,7 +73,7 @@ export function EmotionPanel({ room, user }: { room: Room; user: User }) {
         </>
       )}
       <button onClick={() => setVersion((v) => v + 1)}>상태 새로고침</button>
-      {room.ownerId === user.id && (
+      {mayManageRoom(user, room) && (
         <button disabled={busy} onClick={() => void reset()}>
           현재 구간 상태 초기화
         </button>

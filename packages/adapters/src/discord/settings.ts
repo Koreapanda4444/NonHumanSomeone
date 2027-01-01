@@ -46,6 +46,17 @@ export class DiscordSettings {
       return next;
     });
   }
+  bindRoom(room: Room, characterId: string, revision?: number) {
+    const channel = room.threadId ?? roomChannel(room);
+    if (room.platform !== 'discord' || !room.guildId || !channel)
+      throw Error('Discord guild room required');
+    const catalog = new CharacterCatalog(this.store);
+    catalog.revision(characterId, revision ?? catalog.get(characterId).revision);
+    return this.store.transaction(() => {
+      this.setChannel(room.guildId!, channel, characterId);
+      return catalog.bind(room.id, characterId, revision);
+    });
+  }
   setChannel(guildId: string, channelId: string, characterId?: string) {
     if (!guildId || !channelId) throw Error('Guild and channel required');
     if (characterId && !new CharacterCatalog(this.store).get(characterId).active)

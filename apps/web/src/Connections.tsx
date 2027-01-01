@@ -12,7 +12,7 @@ import type {
 } from '../../../packages/core/src/conversation-preferences.js';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { api, errorText, type User } from './api.js';
-import { RoomSettings, type Room } from './Workspace.js';
+import { RoomSettings, mayManageRoom, type Room } from './Workspace.js';
 interface Schedule {
   id: string;
   text: string;
@@ -296,8 +296,14 @@ export function ConnectionsPage({
       {room && (
         <section className="card">
           <h2>현재 방 · {room.name}</h2>
+          {room.platform === 'discord' && room.guildId && !mayManageRoom(user, room) && (
+            <p>
+              Discord 서버 관리 설정은 NHS 운영자 또는 Discord에서 권한을 확인한 관리 명령으로
+              변경해요. 나의 대화 선호는 계속 설정할 수 있어요.
+            </p>
+          )}
           <RoomSettings room={room} user={user} onChange={onChange} />
-          {room.ownerId === user.id && (
+          {mayManageRoom(user, room) && (
             <>
               <label>
                 대화 이름

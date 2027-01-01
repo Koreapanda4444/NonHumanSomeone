@@ -9,7 +9,7 @@ import { useTimezone } from './Timezone.js';
 import { useVoice } from './Voice.js';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { api, uploadFile, errorText, type User } from './api.js';
-import type { Room } from './Workspace.js';
+import { mayManageRoom, type Room } from './Workspace.js';
 export interface Turn {
   id: string;
   roomId: string;
@@ -432,7 +432,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
           <i />
           {connection}
         </span>
-        {room.ownerId === user.id && (
+        {mayManageRoom(user, room) && (
           <label className="inline-label">
             캐릭터
             <select
