@@ -1,3 +1,4 @@
+import { PendingSubmission } from './pending-submission.js';
 import { ImageProposal } from './ImageProposal.js';
 import { Attachment } from './Attachment.js';
 import { AnswerVersions } from './AnswerVersions.js';
@@ -98,7 +99,10 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     [characters, setCharacters] = useState<{ id: string; name: string; active: boolean }[]>([]);
   const voice = useVoice(
     room.id,
-    (recognized) => setText((current) => (current ? current + '\n' + recognized : recognized)),
+    (recognized) => {
+      draftEpoch.current++;
+      setText((current) => (current ? current + '\n' + recognized : recognized));
+    },
     setError,
   );
   const activeRoom = useRef(room.id),
@@ -109,6 +113,9 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     sticky = useRef(true),
     prependHeight = useRef<number | undefined>(undefined),
     uploadAbort = useRef<AbortController | undefined>(undefined),
+    submission = useRef(new PendingSubmission()),
+    regenerations = useRef(new Map<string, PendingSubmission>()),
+    draftEpoch = useRef(0),
     confirmationIds = useRef(new Map<string, string>()),
     latest = useRef(''),
     pendingJump = useRef<string | undefined>(undefined);
@@ -246,22 +253,27 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     e?.preventDefault();
     if ((!text.trim() && !files.length) || sending || uploading) return;
     const destination = room.id,
-      body = text || '첨부파일을 함께 확인해줘.';
+      body = text || '첨부파일을 함께 확인해줘.',
+      epoch = draftEpoch.current,
+      submittedIds = new Set(files.map((f) => f.id)),
+      submittedReply = reply?.id,
+      payload = {
+        text: body,
+        attachments: files.map((f) => ({ id: f.id, mime: f.mime })),
+        ...(reply ? { replyTo: reply.id } : {}),
+      },
+      clientRequestId = submission.current.begin(payload);
     sticky.current = true;
     setUnread(false);
     setSending(true);
     setError('');
     try {
-      await api(`/rooms/${destination}/messages`, 'POST', {
-        clientRequestId: crypto.randomUUID(),
-        text: body,
-        attachments: files.map((f) => ({ id: f.id, mime: f.mime })),
-        ...(reply ? { replyTo: reply.id } : {}),
-      });
+      await api(`/rooms/${destination}/messages`, 'POST', { clientRequestId, ...payload });
+      submission.current.acknowledge(clientRequestId);
       if (activeRoom.current === destination) {
-        setText('');
-        setFiles([]);
-        setReply(undefined);
+        if (draftEpoch.current === epoch) setText('');
+        setFiles((current) => current.filter((file) => !submittedIds.has(file.id)));
+        setReply((current) => (current?.id === submittedReply ? undefined : current));
         loadRef.current();
       }
     } catch (e) {
@@ -272,12 +284,17 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
   }
   async function action(turn: Turn, kind: 'cancel' | 'regenerate') {
     const id = room.id;
+    const operation = regenerations.current.get(turn.id) ?? new PendingSubmission();
+    regenerations.current.set(turn.id, operation);
+    const clientRequestId =
+      kind === 'regenerate' ? operation.begin({ turnId: turn.id, kind }) : undefined;
     try {
       await api(
         `/turns/${encodeURIComponent(turn.id)}/${kind}`,
         'POST',
-        kind === 'regenerate' ? { clientRequestId: crypto.randomUUID() } : {},
+        kind === 'regenerate' ? { clientRequestId } : {},
       );
+      if (clientRequestId) operation.acknowledge(clientRequestId);
       if (activeRoom.current === id) loadRef.current();
     } catch (e) {
       if (activeRoom.current === id) setError(errorText(e));
@@ -779,7 +796,10 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
           <textarea
             aria-label="메시지"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              draftEpoch.current++;
+              setText(e.target.value);
+            }}
             rows={2}
             maxLength={20000}
             placeholder="희수에게 메시지 보내기"
@@ -811,6 +831,15 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
         {error && (
           <p role="alert" className="error">
             {error}
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                loadRef.current();
+              }}
+            >
+              대화 이력 다시 불러오기
+            </button>
           </p>
         )}
       </form>
