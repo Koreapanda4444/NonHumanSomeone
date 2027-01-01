@@ -19,6 +19,10 @@ export interface Room {
   pinned?: boolean;
   lastActivityAt?: number;
   rating: number;
+  guildId?: string;
+  threadId?: string;
+  externalRoomId?: string;
+  accountId?: string;
 }
 export function RoomSettings({
   room,

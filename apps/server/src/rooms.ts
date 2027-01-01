@@ -210,6 +210,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
       roomId: room.id,
       senderId: req.user!.id,
       occurredAt: now(),
+      mentioned: true,
       text: input.text,
       replyTo: input.replyTo,
       attachments,

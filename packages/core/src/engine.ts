@@ -689,10 +689,11 @@ export class Engine {
         const interpreted = { ...e, text: interpretKorean(e.text) };
         const confirmations = new ImageConfirmations(this.store);
         const imageFollowup = confirmations.inspect(e, room, at);
-        const automaticAllowed = new ParticipationPreferences(this.store).status(
-          actorFor(this.store, e),
-          room,
-        ).automatic;
+        const automaticPreference = new ParticipationPreferences(this.store).status(
+            actorFor(this.store, e),
+            room,
+          ),
+          automaticAllowed = automaticPreference.automatic;
         const behavior = this.store.get<{ id: string; enabled?: boolean; participation?: boolean }>(
           'settings',
           'room-behavior:' + room.id,
@@ -755,6 +756,9 @@ export class Engine {
             {
               enabled: effective.enabled,
               automaticAllowed,
+              automaticReason: automaticPreference.targetAllowed
+                ? undefined
+                : 'room_target_not_allowed',
               autoDecision,
               mode: effective.participation.mode,
               conversationContinuation:

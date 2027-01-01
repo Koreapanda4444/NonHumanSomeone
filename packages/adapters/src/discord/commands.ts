@@ -129,7 +129,32 @@ export class DiscordCommands {
       if (!arg || arg === 'status') return status();
       if (arg === 'limits' && command.args.length === 1)
         return `자율 참여 한도: ${JSON.stringify(this.engine.autonomyQuota.limits(room))}`;
+      if (arg === 'targets' && command.args.length === 1)
+        return `자동 참여 허용 대상: ${JSON.stringify(new ParticipationPreferences(store).targets(room))}`;
       if (!admin) return '소유자 또는 이 범위의 관리자만 참여 모드를 바꿀 수 있어.';
+      if (arg === 'targets') {
+        const preferences = new ParticipationPreferences(store);
+        try {
+          const value =
+            second === 'inherit'
+              ? null
+              : second === 'all'
+                ? { mode: 'all', actorIds: [] }
+                : second === 'selected'
+                  ? {
+                      mode: 'selected',
+                      actorIds: command.args
+                        .slice(2)
+                        .map((senderId) => actorFor(store, { ...event, senderId })),
+                    }
+                  : undefined;
+          if (value === undefined)
+            return '!mode targets all|selected [플랫폼 사용자 ID...]|inherit';
+          return `자동 참여 허용 대상: ${JSON.stringify(preferences.setTargets(room, value))}`;
+        } catch {
+          return '현재 방 참여자의 플랫폼 ID로 허용 대상을 지정해줘.';
+        }
+      }
       if (arg === 'limits') {
         if (command.args.length < 4 || command.args.length > 5)
           return '!mode limits 간격초 방별시간당 서버시간당 [연속상한]';

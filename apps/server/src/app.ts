@@ -1,3 +1,4 @@
+import { registerParticipation } from './participation.js';
 import { resolve } from 'node:path';
 import { registerBackups } from './backups.js';
 import { registerVoice } from './voice.js';
@@ -194,6 +195,7 @@ export function createApp(deps: AppDependencies) {
   registerRooms(app, deps);
   const { schedules } = registerFeatures(app, deps);
   registerDevices(app, deps);
+  registerParticipation(app, deps);
   registerLinks(app, deps);
   registerAdmin(app, deps);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

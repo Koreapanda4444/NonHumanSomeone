@@ -314,6 +314,17 @@ try {
   await page.getByRole('button', { name: '정정 저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('새별숲');
   await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  const participationPanel = page.locator('.participation-panel');
+  await page.getByLabel('방 참여 모드', { exact: true }).selectOption('CONVERSATION');
+  await page.getByLabel('후속 발언 허용 시간', { exact: true }).fill('12');
+  await page.getByLabel('자동 참여 허용 대상', { exact: true }).selectOption('selected');
+  await participationPanel.getByRole('checkbox', { name: /browser-owner/ }).check();
+  await page.getByRole('button', { name: '방 참여 설정 저장', exact: true }).click();
+  await expect(participationPanel).toHaveCount(1);
+  await expect(participationPanel).toContainText('현재 CONVERSATION');
+  await expect(participationPanel).toContainText('후속 발언 12초');
+  await page.getByRole('button', { name: '참여 설정 새로고침', exact: true }).click();
+  await expect(page.getByLabel('방 참여 모드', { exact: true })).toHaveValue('CONVERSATION');
   await page.getByLabel('나의 호칭', { exact: true }).fill('브라우저 호칭');
   await page.getByLabel('나에게 쓰는 말투', { exact: true }).selectOption('polite');
   await page.getByRole('button', { name: '내 대화 선호 저장', exact: true }).click();
@@ -337,6 +348,7 @@ try {
   });
   await expect(automatic).toBeChecked();
   await automatic.uncheck();
+  await page.getByRole('button', { name: '내 자동 참여 설정 저장', exact: true }).click();
   await expect(automatic).not.toBeChecked();
   await page.getByRole('button', { name: '이 방의 개인 설정 초기화', exact: true }).click();
   await expect(automatic).toBeChecked();
@@ -377,6 +389,7 @@ try {
     'Browser smoke passed: owner setup, room, chat, preview, memory correction, links, operations, mobile and logout',
   );
 } finally {
+  if (errors.length) console.error('Browser page errors:', errors);
   if (browser) await browser.close();
   child.kill('SIGTERM');
   await new Promise((r) => {

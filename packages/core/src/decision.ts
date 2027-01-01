@@ -37,6 +37,7 @@ export interface Participation {
   mode?: ParticipationMode | 'LEGACY';
   conversationContinuation?: boolean;
   automaticAllowed?: boolean;
+  automaticReason?: string;
   autoDecision?: Decision;
 }
 export function decide(e: IncomingEvent, p: Participation, now: number): Decision {
@@ -52,7 +53,7 @@ export function decide(e: IncomingEvent, p: Participation, now: number): Decisio
     return { action: 'ignore', reasonCode: 'empty_input' };
   const addressed = directedToBot(e) || p.imageConfirmation;
   if (p.automaticAllowed === false && !addressed && !e.direct)
-    return { action: 'ignore', reasonCode: 'personal_opt_out' };
+    return { action: 'ignore', reasonCode: p.automaticReason ?? 'personal_opt_out' };
   if (p.mode === 'AUTO' && !addressed && !e.direct)
     return !e.otherTarget &&
       p.autoDecision &&

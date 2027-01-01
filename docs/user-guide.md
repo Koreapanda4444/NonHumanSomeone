@@ -129,3 +129,15 @@ The skip link moves directly to the current content. The theme selector offers
 light, dark and system modes and remembers the choice in this browser. System
 mode follows operating-system changes. Mobile layouts use the dynamic viewport
 and keep the message composer visible when the available height shrinks.
+
+Room participation settings show the effective mode, its inheritance source,
+follow-up window, automatic speaker targets and frequency caps before saving.
+Thread overrides retain parent OFF and parent target restrictions. Targets only
+narrow automatic participation among existing room members; they do not add a
+platform to an allow list, grant membership or introduce name-based invocation.
+The Web composer is a structured direct bot request. Discord uses real bot
+mentions and replies. Per-user refusals can apply to one room, one Discord guild
+or all actively linked identities, and remain stronger than a local allow.
+`!mode targets all|selected [platform user IDs...]|inherit` uses the same records
+as Web. Use Refresh participation settings to discard unsaved edits and read
+changes made through Discord; clean forms also refresh periodically.
