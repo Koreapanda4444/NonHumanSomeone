@@ -1,4 +1,4 @@
-import { historyPage } from '../../../packages/core/src/message-history.js';
+import { historyPage, searchMessages } from '../../../packages/core/src/message-history.js';
 import { CharacterCatalog } from '../../../packages/core/src/characters.js';
 import { ceiling } from '../../../packages/core/src/policy.js';
 import { RoomNavigation } from '../../../packages/core/src/room-navigation.js';
@@ -115,8 +115,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     store.put('rooms', { ...r, policyVersion: r.policyVersion + 1 });
     res.json({ ok: true });
   });
-  app.get('/api/v1/rooms/:id/messages', (req, res) => {
-    const r = roomAccess(deps, req);
+  function readableTurns(req: Request, r: Room) {
     const cap = ceiling(
       r.rating,
       new CharacterCatalog(store).revision(r.characterId, r.revision).rating,
@@ -124,12 +123,19 @@ export function registerRooms(app: Express, deps: AppDependencies) {
       store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)?.value ??
         0,
     );
-    const readable = historyPage(engine.turns(r.id), {}, now(), cap),
+    return historyPage(engine.turns(r.id), {}, now(), cap);
+  }
+  app.get('/api/v1/rooms/:id/messages/search', (req, res) =>
+    res.json(searchMessages(readableTurns(req, roomAccess(deps, req)), req.query)),
+  );
+  app.get('/api/v1/rooms/:id/messages', (req, res) => {
+    const r = roomAccess(deps, req);
+    const readable = readableTurns(req, r),
       quotes = new Map(
         readable.filter((t) => t.role === 'user' || t.status === 'sent').map((t) => [t.id, t]),
       );
     res.json(
-      historyPage(readable, req.query, now(), cap).map((t) => ({
+      historyPage(readable, req.query, now(), 17).map((t) => ({
         ...t,
         quote: t.replyTo ? quotes.get(t.replyTo)?.text.slice(0, 160) : undefined,
         pieces:

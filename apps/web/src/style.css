@@ -1196,3 +1196,30 @@ a {
   margin: 4px;
   flex-shrink: 0;
 }
+.message-search {
+  margin: 4px 16px;
+  flex-shrink: 0;
+  max-height: 45dvh;
+  overflow: auto;
+}
+.search-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.search-fields label {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.search-results > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.message:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

@@ -77,3 +77,31 @@ test('C156 paged API and quotes require current membership and hide deleted orig
     404,
   );
 });
+test('C157 search filters exact actors, half-open periods, text and current readable rows without an index', async (t) => {
+  const f = await httpFixture(t);
+  await f.request('/session/setup', 'POST', {
+    name: 'owner',
+    password: 'synthetic-passphrase',
+    setupToken: 'synthetic-setup',
+  });
+  const r = (await f.request('/rooms', 'POST', { name: 'search' })).body;
+  for (const row of turns)
+    f.store.put('turns', {
+      ...row,
+      roomId: r.id,
+      senderId: row.sequence % 2 ? 'a' : 'b',
+      expiresAt: Date.now() + 60000,
+    });
+  let result = (
+    await f.request(`/rooms/${r.id}/messages/search?q=message&sender=a&fromAt=1000&untilAt=1010`)
+  ).body;
+  assert.equal(result.total, 5);
+  const id = result.items[0].id;
+  assert.equal((await f.request(`/rooms/${r.id}/messages?around=${id}&limit=5`)).body.length, 5);
+  f.store.put('turns', { ...f.engine.findTurn(id)!, deleted: true, text: 'SECRET_DELETED' });
+  result = (await f.request(`/rooms/${r.id}/messages/search?q=SECRET_DELETED`)).body;
+  assert.equal(result.total, 0);
+  assert.deepEqual((await f.request(`/rooms/${r.id}/messages?around=${id}`)).body, []);
+  assert.equal(f.store.list<any>('settings').filter((x) => /search-index/.test(x.id)).length, 0);
+  assert.equal((await f.request(`/rooms/${r.id}/messages/search?fromAt=5&untilAt=1`)).status, 400);
+});

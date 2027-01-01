@@ -139,6 +139,14 @@ try {
   );
   if ((await fileResponse.text()) !== 'synthetic attachment text')
     throw Error('Attachment read failed');
+  await page.getByText('메시지 검색', { exact: true }).click();
+  await page.getByLabel('본문 검색', { exact: true }).fill('게임 이름을 기억할 준비');
+  await page.getByLabel('발신자', { exact: true }).selectOption({ index: 2 });
+  await page.getByRole('button', { name: '검색 실행', exact: true }).click();
+  await expect(page.locator('.search-results')).toContainText('검색 결과 1건');
+  await page.locator('.search-results > button').first().click();
+  await expect(page.locator('[data-role=user]').first()).toBeFocused();
+  await page.getByText('메시지 검색', { exact: true }).click();
   await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await expect(page.getByLabel(/솔직함 ·/)).toBeVisible();

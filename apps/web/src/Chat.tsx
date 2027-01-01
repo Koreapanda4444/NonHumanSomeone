@@ -1,3 +1,4 @@
+import { MessageSearch } from './MessageSearch.js';
 import { MediaGallery } from './MediaGallery.js';
 import { useTimezone } from './Timezone.js';
 import { useVoice } from './Voice.js';
@@ -81,7 +82,8 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     oldest = useRef<number | undefined>(undefined),
     sticky = useRef(true),
     prependHeight = useRef<number | undefined>(undefined),
-    latest = useRef('');
+    latest = useRef(''),
+    pendingJump = useRef<string | undefined>(undefined);
   useEffect(() => {
     activeRoom.current = room.id;
     setTurns([]);
@@ -148,11 +150,37 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
   useLayoutEffect(() => {
     const box = messages.current;
     if (!box) return;
-    if (prependHeight.current !== undefined) {
+    if (pendingJump.current) {
+      const target = document.getElementById('turn-' + pendingJump.current);
+      if (target) {
+        target.scrollIntoView({ block: 'center' });
+        target.focus({ preventScroll: true });
+        pendingJump.current = undefined;
+      }
+    } else if (prependHeight.current !== undefined) {
       box.scrollTop += box.scrollHeight - prependHeight.current;
       prependHeight.current = undefined;
     } else if (sticky.current) box.scrollTop = box.scrollHeight;
   }, [turns]);
+  async function jump(id: string) {
+    const destination = room.id;
+    try {
+      const rows = await api<Turn[]>(
+        `/rooms/${destination}/messages?around=${encodeURIComponent(id)}&limit=50`,
+      );
+      if (activeRoom.current !== destination) return;
+      if (!rows.some((t) => t.id === id))
+        throw Error('원문이 삭제·만료되었거나 접근 권한이 없어요.');
+      sticky.current = false;
+      setUnread(false);
+      pendingJump.current = id;
+      oldest.current = rows[0]?.sequence;
+      setHasOlder(true);
+      setTurns(rows);
+    } catch (e) {
+      if (activeRoom.current === destination) setError(errorText(e));
+    }
+  }
   async function older() {
     if (loadingOlder || oldest.current === undefined) return;
     const destination = room.id;
@@ -271,6 +299,13 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
   return (
     <section className="chat" aria-label="채팅">
       <MediaGallery key={room.id} room={room} />
+      <MessageSearch
+        key={'search-' + room.id}
+        roomId={room.id}
+        timezone={timezone}
+        directory={directory}
+        onJump={(id) => void jump(id)}
+      />
       <div className="chat-meta">
         <span className="connection">
           <i />
@@ -342,6 +377,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             id={'turn-' + t.id}
             className={'message ' + t.role}
             data-role={t.role}
+            tabIndex={-1}
           >
             <div className="message-author">
               <span className="speaker-avatar" aria-hidden="true">
