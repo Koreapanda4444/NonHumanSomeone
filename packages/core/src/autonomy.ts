@@ -1,3 +1,4 @@
+import { answerContext } from './answer-context.js';
 import { topicSignal, type TopicSignal } from './topic.js';
 import type { Style } from './style.js';
 import type { IncomingEvent, Decision } from './types.js';
@@ -50,7 +51,7 @@ export function participationContext(
   const actor = actorFor(store, event);
   if (!isMember(store, room.id, actor) || !permitted(event.text, cap))
     throw Error('Participation scope unavailable');
-  const turns = recent(store.list<Turn>('turns'), room, now, cap, 20).filter(
+  const turns = recent(answerContext(store, store.list<Turn>('turns')), room, now, cap, 20).filter(
     (turn) => turn.at <= now,
   );
   const excluded = new Set([

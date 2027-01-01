@@ -247,3 +247,85 @@ test('C158a switching versions preserves regeneration sources while deleting a s
   });
   assert.ok(f.engine.turns(room.id).every((x) => x.deleted && x.text === ''));
 });
+test('C159a participation context also excludes inactive answers and regenerated human-input copies', async () => {
+  const { MemoryRepository } = await import('../packages/core/src/transient.js'),
+    { participationContext } = await import('../packages/core/src/autonomy.js'),
+    { heesu } = await import('../characters/heesu.js');
+  const store = new MemoryRepository(),
+    room: Room = {
+      id: 'r',
+      name: 'scoped',
+      kind: 'group',
+      ownerId: 'a',
+      platform: 'web',
+      accountId: 'local',
+      characterId: 'heesu',
+      revision: 1,
+      segment: 's',
+      rating: 0,
+      policyVersion: 1,
+    };
+  store.put('rooms', room);
+  store.put('members', { id: 'm', roomId: 'r', userId: 'a', role: 'owner' });
+  const base = {
+    roomId: 'r',
+    segment: 's',
+    expiresAt: 10000,
+    rating: 0 as const,
+    status: 'sent' as const,
+    senderId: 'a',
+    sourceEventId: 'e',
+  };
+  store.put('turns', {
+    ...base,
+    id: 'e:user',
+    role: 'user',
+    sequence: 2,
+    text: '게임 구조 질문',
+    at: 5,
+  });
+  store.put('turns', {
+    ...base,
+    id: 'e:assistant',
+    role: 'assistant',
+    sequence: 3,
+    text: '활성 답변.',
+    at: 10,
+  });
+  store.put('turns', {
+    ...base,
+    id: 'copy:user',
+    role: 'user',
+    sequence: 4,
+    regeneratedFrom: 'e:assistant',
+    text: '게임 구조 질문',
+    at: 20,
+  });
+  store.put('turns', {
+    ...base,
+    id: 'copy:assistant',
+    role: 'assistant',
+    sequence: 5,
+    regeneratedFrom: 'e:assistant',
+    text: 'SECRET_INACTIVE_ANSWER',
+    at: 25,
+  });
+  store.put('settings', { id: 'answer-active:e:assistant', roomId: 'r', activeId: 'e:assistant' });
+  const event = incomingSchema.parse({
+      eventId: 'next',
+      platform: 'web',
+      accountId: 'local',
+      roomId: 'r',
+      senderId: 'a',
+      occurredAt: 100,
+      text: '그건 어떻게 나눠?',
+    }),
+    context = participationContext(store, event, room, heesu, 100, 0);
+  assert.deepEqual(
+    context.history.map((t) => t.id),
+    ['e:user', 'e:assistant'],
+  );
+  assert.equal(context.elapsedSinceHumanMs, 95);
+  assert.equal(context.elapsedSinceBotMs, 90);
+  assert.ok(!JSON.stringify(context).includes('SECRET_INACTIVE_ANSWER'));
+});
