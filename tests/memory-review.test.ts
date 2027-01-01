@@ -4,7 +4,8 @@ import { httpFixture } from './http-helper.js';
 import { scopeFor } from '../packages/core/src/scopes.js';
 import type { Room } from '../packages/core/src/ports.js';
 test('C127 review pagination totals batch changes and search do not disclose other users candidates or partial writes', async (t) => {
-  const f = await httpFixture(t);
+  let now = Date.now();
+  const f = await httpFixture(t, () => ({ now: () => now }));
   await f.request('/session/setup', 'POST', {
     name: 'owner',
     password: 'synthetic-passphrase',
@@ -63,12 +64,18 @@ test('C127 review pagination totals batch changes and search do not disclose oth
     action: 'pin',
   });
   assert.equal(f.store.get<{ id: string; pinned: boolean }>('memories', 'one')!.pinned, true);
-  await f.request('/rooms/' + room.id + '/memories/review', 'POST', {
-    ids: ['two'],
-    action: 'expire',
-    expiresAt: Date.now() + 10,
-  });
-  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(
+    (
+      await f.request('/rooms/' + room.id + '/memories/review', 'POST', {
+        ids: ['two'],
+        action: 'expire',
+        expiresAt: now + 1000,
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await f.request('/rooms/' + room.id + '/memories/review')).body.total, 2);
+  now += 1001;
   result = await f.request('/rooms/' + room.id + '/memories/review');
   assert.equal(result.body.total, 1);
   assert.equal(
