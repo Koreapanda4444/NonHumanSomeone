@@ -256,7 +256,12 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
           </div>
         )}
         {turns.map((t) => (
-          <article key={t.id} className={'message ' + t.role} data-role={t.role}>
+          <article
+            key={t.id}
+            id={'turn-' + t.id}
+            className={'message ' + t.role}
+            data-role={t.role}
+          >
             <div className="message-author">
               {t.role === 'assistant'
                 ? (characters.find((c) => c.id === room.characterId)?.name ?? '캐릭터')
