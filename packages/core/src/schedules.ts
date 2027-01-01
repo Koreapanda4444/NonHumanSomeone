@@ -17,6 +17,15 @@ export interface Schedule {
   status: 'queued' | 'sending' | 'sent' | 'cancelled' | 'missed' | 'unknown';
   sentAt?: number;
   revision?: number;
+  topic?: string;
+  topicSourceId?: string;
+  followupConsent?: {
+    topic: string;
+    roomId: string;
+    characterId: string;
+    segment: string;
+    confirmedAt: number;
+  };
   requestId?: string;
 }
 const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -76,11 +85,54 @@ export class Schedules {
         return prior;
       }
     }
+    if (input.kind === 'followup' && input.topicSourceId) {
+      const source = this.store.get<{
+        id: string;
+        roomId: string;
+        segment: string;
+        role: string;
+        actorId?: string;
+        senderId: string;
+        deleted?: boolean;
+        expiresAt: number;
+        status: string;
+      }>('turns', input.topicSourceId);
+      if (
+        !source ||
+        source.roomId !== room.id ||
+        source.segment !== room.segment ||
+        source.role !== 'user' ||
+        (source.actorId ?? source.senderId) !== actorId ||
+        source.deleted ||
+        source.expiresAt <= now ||
+        source.status !== 'sent'
+      )
+        throw Error('Unavailable topic source');
+    }
+    const topic =
+      input.kind === 'followup'
+        ? z
+            .string()
+            .trim()
+            .min(1)
+            .max(200)
+            .parse(input.topic ?? input.text)
+        : undefined;
     const schedule: Schedule = {
       ...input,
       id: randomUUID(),
       ownerId: actorId,
       revision: 1,
+      topic,
+      followupConsent: topic
+        ? {
+            topic,
+            roomId: room.id,
+            characterId: room.characterId,
+            segment: room.segment,
+            confirmedAt: now,
+          }
+        : undefined,
       status: 'queued',
     };
     this.store.put('schedules', schedule);
@@ -124,6 +176,24 @@ export class Schedules {
       !isMember(this.store, s.roomId, s.ownerId)
     )
       return false;
+    if (s.kind === 'followup') {
+      const consent = current.followupConsent;
+      if (
+        !consent ||
+        consent.roomId !== room.id ||
+        consent.characterId !== room.characterId ||
+        consent.segment !== room.segment ||
+        consent.topic !== current.topic
+      )
+        return false;
+      if (s.topicSourceId) {
+        const source = this.store.get<{ id: string; deleted?: boolean; expiresAt: number }>(
+          'turns',
+          s.topicSourceId,
+        );
+        if (!source || source.deleted || source.expiresAt <= now) return false;
+      }
+    }
     const enabled =
       this.store.get<{ id: string; enabled: boolean }>('settings', 'platform:' + room.platform)
         ?.enabled !== false;

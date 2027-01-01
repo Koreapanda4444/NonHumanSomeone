@@ -559,6 +559,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       quietStart: z.string().default('22:00'),
       quietEnd: z.string().default('08:00'),
       requestId: z.string().min(8).max(100).optional(),
+      topic: z.string().trim().min(1).max(200).optional(),
+      topicSourceId: z.string().optional(),
     })
     .strict()
     .refine(
@@ -569,6 +571,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     const input = scheduleInput.parse(req.body);
     if (roomAccess(deps, req, input.roomId).platform === 'instagram')
       throw new ApiError(400, 'Unsolicited Instagram schedules are disabled');
+    if (input.kind === 'followup' && !input.topic)
+      throw new ApiError(400, 'Follow-up requires explicit topic consent');
     const candidates = input.localTime
       ? localCandidates(input.localTime, input.timezone)
       : [input.dueAt!];

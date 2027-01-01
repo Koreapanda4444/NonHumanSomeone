@@ -89,3 +89,55 @@ test('C132 request identity deduplicates clicks, edits invalidate stale delivery
     s.close();
   }
 });
+test('C133 per-topic explicit consent binds followup to exact room and character and never repeats without an answer', async () => {
+  const s = new SqliteRepository(),
+    room = {
+      id: 'r',
+      kind: 'personal',
+      ownerId: 'u',
+      platform: 'web',
+      characterId: 'heesu',
+      segment: 's',
+    };
+  s.put('rooms', room);
+  s.put('members', { id: 'm', roomId: 'r', userId: 'u' });
+  const svc = new Schedules(s, 100),
+    input = {
+      roomId: 'r',
+      dueAt: 200,
+      timezone: 'UTC',
+      text: '시험 어땠어?',
+      topic: '시험',
+      kind: 'followup' as const,
+      consent: true,
+      quietStart: '00:00',
+      quietEnd: '00:00',
+    };
+  try {
+    assert.equal(s.list('schedules').length, 0);
+    assert.throws(() => svc.create('u', { ...input, consent: false }, 100));
+    const a = svc.create('u', input, 100);
+    assert.equal(a.followupConsent?.topic, '시험');
+    s.put('rooms', { ...room, characterId: 'other' });
+    assert.equal(svc.allowed(a, 200), false);
+    s.put('rooms', room);
+    let sent = 0;
+    await svc.tick(200, async () => {
+      sent++;
+    });
+    svc.create('u', { ...input, dueAt: 90000200 }, 200);
+    await svc.tick(90000200, async () => {
+      sent++;
+    });
+    assert.equal(sent, 1);
+    assert.throws(() =>
+      svc.create('u', { ...input, dueAt: 90000300, topicSourceId: 'someone-else' }, 90000200),
+    );
+    assert.equal(
+      s.list<{ id: string; roomId: string }>('schedules').every((x) => x.roomId === 'r'),
+      true,
+    );
+  } finally {
+    s.close();
+  }
+});

@@ -23,6 +23,7 @@ interface Schedule {
   status: string;
   roomId: string;
   kind: 'reminder' | 'followup';
+  topic?: string;
   quietStart: string;
   quietEnd: string;
 }
@@ -197,6 +198,7 @@ export function ConnectionsPage({
         requestId: scheduleRequest.current,
         timezone: String(data.get('timezone')),
         kind: String(data.get('kind')),
+        ...(data.get('kind') === 'followup' ? { topic: String(data.get('topic')).trim() } : {}),
         consent: data.get('consent') === 'on',
         quietStart: String(data.get('quietStart')),
         quietEnd: String(data.get('quietEnd')),
@@ -652,6 +654,10 @@ export function ConnectionsPage({
                 </select>
               </label>
               <label>
+                후속 확인 화제 (후속 확인을 선택한 경우 필수)
+                <input name="topic" maxLength={200} defaultValue={editingSchedule?.topic} />
+              </label>
+              <label>
                 날짜와 시간
                 <input
                   type="datetime-local"
@@ -696,7 +702,8 @@ export function ConnectionsPage({
             </div>
             <label className="check-label">
               <input name="consent" type="checkbox" required />
-              선택한 시각과 이 방으로만 알림을 보내는 데 동의해요.
+              선택한 시각과 이 방으로만 한 번 보내는 데 동의해요. 후속 확인은 적은 화제에만
+              동의하며, 답하지 않아도 다시 보내지 않아요.
             </label>
             <button className="primary">{editingSchedule ? '수정 확정' : '예약 등록'}</button>
             {editingSchedule && (
