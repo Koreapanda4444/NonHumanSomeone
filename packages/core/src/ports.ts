@@ -50,6 +50,7 @@ export interface Room extends Entity {
   revision: number;
   segment: string;
   archived?: boolean;
+  createdAt?: number;
   rating: 0 | 12 | 15 | 17;
   policyVersion: number;
 }

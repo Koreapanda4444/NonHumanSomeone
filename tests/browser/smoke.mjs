@@ -69,6 +69,20 @@ try {
   const dialog = page.getByRole('dialog', { name: '새 대화' });
   await dialog.getByLabel('대화 이름').fill('브라우저 검증');
   await dialog.getByRole('button', { name: '만들기', exact: true }).click();
+  await page.getByRole('button', { name: '고정', exact: true }).click();
+  await expect(page.getByRole('button', { name: '고정 해제', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByLabel('플랫폼 필터').selectOption('discord');
+  await expect(page.getByRole('heading', { name: '새 대화를 만들어 보세요' })).toBeVisible();
+  await page.getByLabel('플랫폼 필터').selectOption('web');
+  await expect(page.getByLabel('메시지', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '보관', exact: true }).click();
+  await page.getByRole('button', { name: '보관한 대화', exact: true }).click();
+  await page.getByRole('button', { name: '보관 해제', exact: true }).click();
+  await page.getByRole('button', { name: '진행 중인 대화', exact: true }).click();
+  await expect(page.getByLabel('메시지', { exact: true })).toBeVisible();
   for (const width of [360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: width < 500 ? 640 : 900 });
     await expect(page.getByLabel('메시지', { exact: true })).toBeVisible();

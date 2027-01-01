@@ -1152,3 +1152,10 @@ a {
     transition: none !important;
   }
 }
+/* Keep navigation items usable when the list is taller than a mobile viewport. */
+.sidebar > * {
+  flex-shrink: 0;
+}
+.room-list {
+  min-height: 64px;
+}

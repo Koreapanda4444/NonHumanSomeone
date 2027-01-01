@@ -16,6 +16,8 @@ export interface Room {
   platform: 'web' | 'discord' | 'instagram';
   revision: number;
   archived?: boolean;
+  pinned?: boolean;
+  lastActivityAt?: number;
   rating: number;
 }
 export function RoomSettings({
@@ -102,15 +104,37 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
     [selected, setSelected] = useState<string>(),
     [query, setQuery] = useState(''),
     [archived, setArchived] = useState(false),
+    [kindFilter, setKindFilter] = useState(''),
+    [platformFilter, setPlatformFilter] = useState(''),
+    [characterFilter, setCharacterFilter] = useState(''),
+    [characters, setCharacters] = useState<{ id: string; name: string }[]>([]),
     [creating, setCreating] = useState(false),
     [error, setError] = useState(''),
     [deleting, setDeleting] = useState(false),
     [version, setVersion] = useState(0);
-  const room = rooms.find((r) => r.id === selected);
+  const visible = rooms.filter(
+    (r) =>
+      Boolean(r.archived) === archived &&
+      r.name.toLowerCase().includes(query.toLowerCase()) &&
+      (!kindFilter || r.kind === kindFilter) &&
+      (!platformFilter || r.platform === platformFilter) &&
+      (!characterFilter || r.characterId === characterFilter),
+  );
+  const room = visible.find((r) => r.id === selected);
+  useEffect(() => {
+    if (!visible.some((r) => r.id === selected)) setSelected(visible[0]?.id);
+  }, [rooms, query, archived, kindFilter, platformFilter, characterFilter, selected]);
+  useEffect(() => {
+    void api<typeof characters>('/characters')
+      .then(setCharacters)
+      .catch(() => {});
+    const timer = setInterval(() => setVersion((v) => v + 1), 5000);
+    return () => clearInterval(timer);
+  }, []);
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
     const abort = new AbortController();
-    api<Room[]>('/rooms?q=' + encodeURIComponent(query), 'GET', undefined, abort.signal)
+    api<Room[]>('/rooms', 'GET', undefined, abort.signal)
       .then((list) => {
         setRooms(list);
         setSelected((current) =>
@@ -123,7 +147,7 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
         if (!abort.signal.aborted) setError(errorText(e));
       });
     return () => abort.abort();
-  }, [query, version]);
+  }, [version]);
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -150,6 +174,15 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
       setError(errorText(e));
     }
   }
+  async function navigate(value: { pinned?: boolean; archived?: boolean }) {
+    if (!room) return;
+    try {
+      await api('/rooms/' + room.id + '/navigation', 'PATCH', value);
+      refresh();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
   const sidebar = (
     <>
       <button className="primary" onClick={() => setCreating(true)}>
@@ -159,36 +192,64 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
         <span className="sr-only">대화 검색</span>
         <input value={query} placeholder="대화 검색" onChange={(e) => setQuery(e.target.value)} />
       </label>
+      <label>
+        대화 종류
+        <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
+          <option value="">모든 종류</option>
+          <option value="personal">개인</option>
+          <option value="group">그룹</option>
+          <option value="temporary">임시</option>
+        </select>
+      </label>
+      <label>
+        플랫폼 필터
+        <select value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)}>
+          <option value="">모든 플랫폼</option>
+          <option value="web">Web</option>
+          <option value="discord">Discord</option>
+          <option value="instagram">Instagram</option>
+        </select>
+      </label>
+      <label>
+        캐릭터 필터
+        <select value={characterFilter} onChange={(e) => setCharacterFilter(e.target.value)}>
+          <option value="">모든 캐릭터</option>
+          {characters.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <small className="muted">고정 먼저 · 최근 대화순</small>
       <div className="toolbar">
         <button className="text-button" onClick={() => setArchived(!archived)}>
           {archived ? '진행 중인 대화' : '보관한 대화'}
         </button>
-        <span className="muted">
-          {rooms.filter((r) => Boolean(r.archived) === archived).length}
-        </span>
+        <span className="muted">{visible.length}</span>
       </div>
       <div className="room-list">
-        {rooms
-          .filter((r) => Boolean(r.archived) === archived)
-          .map((r) => (
-            <button
-              key={r.id}
-              className={selected === r.id ? 'active' : ''}
-              onClick={() => {
-                setSelected(r.id);
-                setView('chat');
-              }}
-            >
-              {r.name}
-              <small>
-                {r.kind === 'group'
-                  ? '그룹'
-                  : r.kind === 'temporary'
-                    ? '임시 · 로그아웃하면 내용 삭제'
-                    : '개인'}
-              </small>
-            </button>
-          ))}
+        {visible.map((r) => (
+          <button
+            key={r.id}
+            className={selected === r.id ? 'active' : ''}
+            onClick={() => {
+              setSelected(r.id);
+              setView('chat');
+            }}
+          >
+            {r.pinned ? '📌 ' : ''}
+            {r.name}
+            <small>
+              {r.platform} ·
+              {r.kind === 'group'
+                ? '그룹'
+                : r.kind === 'temporary'
+                  ? '임시 · 로그아웃하면 내용 삭제'
+                  : '개인'}
+            </small>
+          </button>
+        ))}
       </div>
       <hr className="divider" />
       <nav className="nav">
@@ -231,11 +292,19 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
                 : '개인 대화'}
           </small>
         </div>
+        <div className="toolbar">
+          <button
+            aria-pressed={room.pinned ?? false}
+            onClick={() => void navigate({ pinned: !room.pinned })}
+          >
+            {room.pinned ? '고정 해제' : '고정'}
+          </button>
+          <button onClick={() => void navigate({ archived: !room.archived })}>
+            {room.archived ? '보관 해제' : '보관'}
+          </button>
+        </div>
         {room.ownerId === user.id && (
           <div className="toolbar">
-            <button onClick={() => void change('PATCH', { archived: !room.archived })}>
-              {room.archived ? '보관 해제' : '보관'}
-            </button>
             <button onClick={() => setDeleting(true)}>삭제</button>
           </div>
         )}

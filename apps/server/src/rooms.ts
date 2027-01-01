@@ -1,3 +1,4 @@
+import { RoomNavigation } from '../../../packages/core/src/room-navigation.js';
 import { conversationPreferenceSchema } from '../../../packages/core/src/conversation-preferences.js';
 import { deleteRoom } from '../../../packages/core/src/room-lifecycle.js';
 import type { Express, Request } from 'express';
@@ -24,6 +25,10 @@ export function roomAccess(
 export function registerRooms(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
   const now = deps.now ?? (() => Date.now());
+  const navigation = new RoomNavigation(store, (id) => engine.turns(id), now);
+  app.patch('/api/v1/rooms/:id/navigation', (req, res) =>
+    res.json(navigation.set(req.user!.id, roomAccess(deps, req), req.body)),
+  );
   app.get('/api/v1/directory', (_req, res) =>
     res.json(
       store.list<{ id: string; name: string }>('users').map((u) => ({ id: u.id, name: u.name })),
@@ -42,11 +47,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
   });
   app.get('/api/v1/rooms', (req, res) => {
     const q = String(req.query.q ?? '').toLowerCase();
-    res.json(
-      store
-        .list<Room>('rooms')
-        .filter((r) => isMember(store, r.id, req.user!.id) && r.name.toLowerCase().includes(q)),
-    );
+    res.json(navigation.list(req.user!.id).filter((r) => r.name.toLowerCase().includes(q)));
   });
   app.post('/api/v1/rooms', (req, res) => {
     const input = z
@@ -61,6 +62,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
       id: randomUUID(),
       ownerId: req.user!.id,
       platform: 'web',
+      createdAt: now(),
       accountId: 'local',
       characterId: 'heesu',
       revision: 1,
