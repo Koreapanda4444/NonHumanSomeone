@@ -1,3 +1,4 @@
+import { DiscordAccess } from './access.js';
 import { commandHelp, commandSpecs } from './command-spec.js';
 import { ConversationPreferences } from '../../../core/src/conversation-preferences.js';
 import { effectiveSettings } from '../../../core/src/effective-settings.js';
@@ -61,16 +62,59 @@ export class DiscordCommands {
       actorId = actorFor(store, event),
       now = this.engine.clock.now();
     const [arg, second] = command.args;
+    const access = new DiscordAccess(store, this.policy);
+    const capability =
+      command.name === 'mode'
+        ? 'participation'
+        : command.name === 'persona'
+          ? 'character'
+          : command.name;
+    const scope =
+      (command.name === 'mode' && !['server', 'limits'].includes(arg ?? '')) ||
+      (command.name === 'persona' && arg === 'channel') ||
+      ['reset', 'voice'].includes(command.name)
+        ? 'channel'
+        : 'guild';
     const admin =
-      commandAdmin(input, this.policy) ||
-      store.get<{ id: string; role: string }>('users', actorId)?.role === 'owner';
+      access.bootstrap(input) ||
+      (['character', 'participation', 'server', 'style', 'image', 'voice', 'reset'].includes(
+        capability,
+      ) &&
+        access.can(input, capability as import('./access.js').DiscordCapability, scope));
+    if (command.name === 'access') {
+      if (!input.guildId || !access.bootstrap(input))
+        return '지정된 초기 관리자만 권한 위임을 관리할 수 있어.';
+      const [action, level, subject, id, ...caps] = command.args;
+      if (!arg || arg === 'status')
+        return JSON.stringify({
+          guild: access.read(input, 'guild'),
+          channel: access.read(input, 'channel'),
+        });
+      if (
+        !['grant', 'revoke'].includes(action ?? '') ||
+        !['guild', 'channel'].includes(level ?? '') ||
+        !['user', 'role'].includes(subject ?? '') ||
+        !id ||
+        (action === 'revoke' && caps.length)
+      )
+        return '!access grant|revoke guild|channel user|role ID [character|participation|server|style|image|voice|reset ...]';
+      try {
+        access.set(
+          input,
+          level as 'guild' | 'channel',
+          subject as 'user' | 'role',
+          id,
+          action === 'revoke' ? [] : caps,
+        );
+        return '관리 권한 위임을 반영했어. 현재 Discord 역할을 매 명령마다 다시 확인해.';
+      } catch {
+        return '권한 범위와 안정적인 사용자·역할 ID를 확인해줘.';
+      }
+    }
     const read = new Set(['help', 'status', 'mode', 'participation', 'preference']);
     if (
       !read.has(command.name) &&
-      command.name !== 'link' &&
-      command.name !== 'memory' &&
-      command.name !== 'reset' &&
-      command.name !== 'voice' &&
+      !['link', 'memory', 'reset', 'voice'].includes(command.name) &&
       !admin
     )
       return '관리자를 먼저 지정해야 이 명령을 사용할 수 있어.';
@@ -270,6 +314,20 @@ export class DiscordCommands {
       return `이미지 생성: ${arg} · 최종: ${effective.images.enabled ? '사용' : '꺼짐'} (전역=${effective.images.global}, 공급자 설정=${effective.images.configured})`;
     }
     if (command.name === 'persona') {
+      if (arg === 'channel') {
+        if (!second || command.args.length !== 2) return '!persona channel ID|inherit';
+        try {
+          guildSettings.setChannel(
+            input.guildId,
+            input.channelId,
+            second === 'inherit' ? undefined : second,
+          );
+          return `채널 캐릭터: ${guildSettings.assignment(store.get<typeof room>('rooms', room.id)!).characterId}`;
+        } catch {
+          return '활성 캐릭터 ID를 확인해줘.';
+        }
+      }
+
       const suffix = arg?.match(/^(.*)-(up|same|down)$/);
       const id = suffix?.[1] ?? arg,
         relation = second ?? suffix?.[2] ?? 'same';

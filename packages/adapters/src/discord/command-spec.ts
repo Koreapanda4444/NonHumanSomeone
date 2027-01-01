@@ -1,5 +1,11 @@
 /** The single command surface used by prefix help and manual slash registration. */
 export const commandSpecs = [
+  {
+    name: 'access',
+    description: '사용자·역할별 서버·채널 관리 권한 위임',
+    usage: '[status|grant|revoke] guild|channel user|role ID [CAPABILITIES ...]',
+    access: 'bootstrap manager',
+  },
   { name: 'help', description: '명령과 인수·권한 도움말', usage: '[COMMAND]', access: 'everyone' },
   { name: 'status', description: '현재 방의 적용 설정과 상태', usage: '', access: 'everyone' },
   {
@@ -50,7 +56,7 @@ export const commandSpecs = [
   {
     name: 'persona',
     description: '활성 캐릭터와 관계 배정',
-    usage: 'ID [up|same|down]',
+    usage: 'ID [up|same|down] 또는 channel ID|inherit',
     access: 'manager',
   },
   { name: 'link', description: '웹 연결 코드 본인 DM 확인', usage: 'CODE', access: 'self in DM' },

@@ -44,10 +44,50 @@ export class DiscordSettings {
       return next;
     });
   }
+  setChannel(guildId: string, channelId: string, characterId?: string) {
+    if (!guildId || !channelId) throw Error('Guild and channel required');
+    if (characterId && !new CharacterCatalog(this.store).get(characterId).active)
+      throw Error('Inactive character');
+    return this.store.transaction(() => {
+      const id = 'discord-character:' + JSON.stringify([guildId, channelId]);
+      if (characterId) this.store.put('settings', { id, characterId });
+      else this.store.remove('settings', id);
+      for (let room of this.store.list<Room>('rooms'))
+        if (room.guildId === guildId) {
+          const parent = room.externalRoomId?.slice(guildId.length + 1);
+          if (!characterId && (room.threadId === channelId || parent === channelId))
+            room = new CharacterCatalog(this.store).bind(
+              room.id,
+              this.get(guildId).characterId ?? 'heesu',
+            );
+          this.apply(room);
+        }
+      permissionChange(this.store);
+    });
+  }
+  assignment(room: Room) {
+    const parent = room.externalRoomId?.slice((room.guildId?.length ?? 0) + 1);
+    for (const channel of [room.threadId, parent]) {
+      if (!channel) continue;
+      const value = this.store.get<{ id: string; characterId: string }>(
+        'settings',
+        'discord-character:' + JSON.stringify([room.guildId, channel]),
+      );
+      if (value)
+        return {
+          characterId: value.characterId,
+          source: room.threadId === channel ? 'thread' : 'channel',
+        };
+    }
+    return {
+      characterId: this.get(room.guildId!).characterId ?? room.characterId,
+      source: this.get(room.guildId!).characterId ? 'guild' : 'room',
+    };
+  }
   apply(room: Room) {
     if (!room.guildId) return room;
-    const settings = this.get(room.guildId);
-    if (settings.characterId && room.characterId !== settings.characterId)
+    const settings = this.assignment(room);
+    if (room.characterId !== settings.characterId)
       return new CharacterCatalog(this.store).bind(room.id, settings.characterId);
     return room;
   }
