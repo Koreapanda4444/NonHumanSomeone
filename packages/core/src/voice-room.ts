@@ -8,6 +8,7 @@ import { DeliveryCancelled } from './outbox.js';
 export interface VoiceHandle {
   stop(): void | Promise<void>;
   pause(): void;
+  stopPlayback?(): void;
   play(wav: Uint8Array, signal: AbortSignal): Promise<void>;
 }
 export interface VoiceJoin {
@@ -15,6 +16,8 @@ export interface VoiceJoin {
   channelId: string;
   canCapture: (speaker: string) => boolean;
   onAudio: (speaker: string, wav: Uint8Array) => void;
+  onSpeaking?: (speaker: string) => ((wav?: Uint8Array) => void) | undefined;
+  onDisconnect?: () => void;
 }
 interface VoiceSession {
   guildId: string;
@@ -26,6 +29,9 @@ interface VoiceSession {
   epoch: number;
   abort: AbortController;
   handle?: VoiceHandle;
+  workAbort?: AbortController;
+  responding?: boolean;
+  captures: Set<(bytes?: Uint8Array) => void>;
 }
 export class VoiceRooms {
   private sessions = new Map<string, VoiceSession>();
@@ -61,6 +67,7 @@ export class VoiceRooms {
       state: 'awaiting-consent',
       epoch: 0,
       abort: new AbortController(),
+      captures: new Set(),
     });
     await this.announce(
       guildId,
@@ -82,15 +89,30 @@ export class VoiceRooms {
     s.state = 'starting';
     s.abort.abort();
     s.abort = new AbortController();
-    await s.handle?.stop();
-    const handle = await this.join({
-      guildId,
-      channelId,
-      canCapture: (user) => this.allowed(s, epoch, user),
-      onAudio: (user, wav) => {
-        void this.listen(guildId, user, wav).catch(() => {});
-      },
-    });
+    const previous = s.handle;
+    s.handle = undefined;
+    await previous?.stop();
+    let handle: VoiceHandle;
+    try {
+      handle = await this.join({
+        guildId,
+        channelId,
+        canCapture: (user) => this.allowed(s, epoch, user),
+        onSpeaking: (user) => this.capture(guildId, user),
+        onDisconnect: () => {
+          if (this.sessions.get(guildId) === s && s.epoch === epoch) this.disconnected(guildId);
+        },
+        onAudio: (user, wav) => {
+          void this.listen(guildId, user, wav).catch(() => {});
+        },
+      });
+    } catch (error) {
+      if (this.sessions.get(guildId) === s && s.epoch === epoch) {
+        this.pause(s);
+        s.state = 'paused';
+      }
+      throw error;
+    }
     if (this.sessions.get(guildId) !== s || s.epoch !== epoch || s.state !== 'starting') {
       await handle.stop();
       return;
@@ -119,24 +141,102 @@ export class VoiceRooms {
       participants.length !== s.participants.size ||
       participants.some((p) => !s.participants.has(p));
     if (!changed) return;
-    s.epoch++;
-    s.abort.abort();
-    s.handle?.pause();
+    this.pause(s);
     s.participants = new Set(participants);
     s.consents = new Set([...s.consents].filter((p) => s.participants.has(p)));
     s.state = 'paused';
     void this.announce(
       guildId,
       '음성 참여자가 바뀌어 듣기와 재생을 멈췄어. 참여자가 다시 !voice consent로 확인해줘.',
-    );
+    ).catch(() => {});
+  }
+  private pause(s: VoiceSession) {
+    s.epoch++;
+    s.abort.abort();
+    s.workAbort?.abort();
+    s.handle?.pause();
+    for (const finish of s.captures) finish();
+    s.state = 'paused';
+  }
+  withdraw(guildId: string, channelId: string, speaker: string) {
+    const s = this.sessions.get(guildId);
+    if (!s || s.channelId !== channelId || !s.participants.has(speaker))
+      throw Error('Voice participant required');
+    s.consents.delete(speaker);
+    this.pause(s);
+  }
+  disconnected(guildId: string) {
+    const s = this.sessions.get(guildId);
+    if (!s) return;
+    this.pause(s);
+    s.consents.clear();
+    void this.announce(
+      guildId,
+      '음성 연결이 끊겨 듣기와 재생을 중지했어. 현재 참여자 모두 다시 동의해야 재연결해.',
+    ).catch(() => {});
+  }
+  interrupt(guildId: string, speaker: string) {
+    const s = this.sessions.get(guildId);
+    if (!s || !this.allowed(s, s.epoch, speaker) || !s.responding) return;
+    s.workAbort?.abort();
+    if (s.handle?.stopPlayback) s.handle.stopPlayback();
+    else s.handle?.pause();
+  }
+  private capture(guildId: string, speaker: string) {
+    const s = this.sessions.get(guildId);
+    if (!s || !this.allowed(s, s.epoch, speaker) || s.captures.size >= 16) return;
+    this.interrupt(guildId, speaker);
+    const epoch = s.epoch,
+      at = this.engine.clock.now();
+    let resolve!: (bytes?: Uint8Array) => void,
+      finished = false;
+    const audio = new Promise<Uint8Array | undefined>((r) => {
+      resolve = r;
+    });
+    const finish = (bytes?: Uint8Array) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve(bytes);
+    };
+    const timer = setTimeout(() => finish(), 61000);
+    timer.unref?.();
+    s.captures.add(finish);
+    // Reserve the queue when speaking starts, rather than when decoding happens to finish.
+    void this.queue
+      .run(guildId, async () => {
+        try {
+          const bytes = await audio;
+          if (bytes) await this.process(s, epoch, speaker, bytes, at);
+        } finally {
+          clearTimeout(timer);
+          s.captures.delete(finish);
+        }
+      })
+      .catch(() => {});
+    return finish;
   }
   async listen(guildId: string, speaker: string, bytes: Uint8Array) {
     const s = this.sessions.get(guildId);
     if (!s) return;
-    const epoch = s.epoch;
+    const epoch = s.epoch,
+      at = this.engine.clock.now();
     if (!this.allowed(s, epoch, speaker)) return;
-    return this.queue.run(guildId, async () => {
-      if (!this.allowed(s, epoch, speaker)) return;
+    return this.queue.run(guildId, () => this.process(s, epoch, speaker, bytes, at));
+  }
+  private async process(
+    s: VoiceSession,
+    epoch: number,
+    speaker: string,
+    bytes: Uint8Array,
+    at: number,
+  ) {
+    if (!this.allowed(s, epoch, speaker)) return;
+    const guildId = s.guildId,
+      operation = new AbortController();
+    s.workAbort = operation;
+    const signal = AbortSignal.any([s.abort.signal, operation.signal]);
+    try {
       const event = incomingSchema.parse({
         platform: 'discord',
         accountId: s.accountId,
@@ -144,7 +244,7 @@ export class VoiceRooms {
         eventId: 'voice:' + randomUUID(),
         roomId: guildId + ':voice:' + s.channelId,
         senderId: speaker,
-        occurredAt: this.engine.clock.now(),
+        occurredAt: at,
         text: '',
         direct: false,
         mentioned: true,
@@ -158,23 +258,25 @@ export class VoiceRooms {
         userId: actor,
         role: room.ownerId === actor ? 'owner' : 'member',
       });
-      const result = await this.speech.transcribe(actor, room, bytes, 'audio/wav', s.abort.signal);
-      if (!this.allowed(s, epoch, speaker)) return;
+      const result = await this.speech.transcribe(actor, room, bytes, 'audio/wav', signal);
+      if (!this.allowed(s, epoch, speaker) || signal.aborted) return;
+      s.responding = true;
       event.text = result.text;
       event.kind = 'message';
-      return this.engine.receive(
+      return await this.engine.receive(
         event,
         async (text, turn) => {
-          if (!turn || !this.allowed(s, epoch, speaker))
+          if (!turn || !this.allowed(s, epoch, speaker) || signal.aborted)
             throw new DeliveryCancelled('Voice consent revoked');
           let audio: Uint8Array;
           try {
-            audio = await this.speech.synthesize(actor, room, text, s.abort.signal);
+            audio = await this.speech.synthesize(actor, room, text, signal);
           } catch (error) {
             if (
               error instanceof Error &&
               error.message === 'unsupported_character_voice' &&
               this.allowed(s, epoch, speaker) &&
+              !signal.aborted &&
               this.engine.deliveryAllowed(turn)
             ) {
               await this.announce(guildId, text);
@@ -182,22 +284,29 @@ export class VoiceRooms {
             }
             throw error;
           }
-          if (!this.allowed(s, epoch, speaker) || !this.engine.deliveryAllowed(turn))
+          if (
+            !this.allowed(s, epoch, speaker) ||
+            signal.aborted ||
+            !this.engine.deliveryAllowed(turn)
+          )
             throw new DeliveryCancelled('Voice consent revoked');
-          await s.handle!.play(audio, s.abort.signal);
+          await s.handle!.play(audio, signal);
           return 'voice:' + event.eventId;
         },
-        s.abort.signal,
+        signal,
       );
-    });
+    } finally {
+      if (s.workAbort === operation) {
+        s.workAbort = undefined;
+        s.responding = false;
+      }
+    }
   }
   async stop(guildId: string) {
     const s = this.sessions.get(guildId);
     if (!s) return;
+    this.pause(s);
     s.state = 'stopped';
-    s.epoch++;
-    s.abort.abort();
-    s.handle?.pause();
     await s.handle?.stop();
     this.sessions.delete(guildId);
   }

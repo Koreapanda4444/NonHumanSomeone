@@ -79,8 +79,15 @@ export async function connectDiscord(
             );
           } else if (action === 'consent')
             await voice.consent(input.guildId, input.voiceChannelId, input.senderId);
+          else if (action === 'revoke')
+            voice.withdraw(input.guildId, input.voiceChannelId, input.senderId);
+          else if (action === 'reconnect') {
+            if (!admin) return '음성 재연결은 지정 관리자만 할 수 있어.';
+            voice.disconnected(input.guildId);
+          } else if (action === 'status')
+            return 'AI 음성 상태: ' + (voice.snapshot(input.guildId)?.state ?? 'stopped');
           else if (action === 'stop') await voice.stop(input.guildId);
-          else return '!voice start|consent|stop|status';
+          else return '!voice start|consent|revoke|stop|reconnect|status';
           return 'AI 음성 상태: ' + (voice.snapshot(input.guildId)?.state ?? 'stopped');
         } catch {
           return '음성 연결이나 공급자 설정을 확인해줘. 듣기는 시작하지 않았어.';

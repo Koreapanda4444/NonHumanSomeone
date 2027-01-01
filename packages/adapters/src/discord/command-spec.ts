@@ -63,7 +63,7 @@ export const commandSpecs = [
   {
     name: 'voice',
     description: '전원 동의 음성 시작·동의·중지·상태',
-    usage: 'start|consent|stop|status',
+    usage: 'start|consent|revoke|stop|reconnect|status',
     access: 'participant; manager to start',
   },
 ] as const;
