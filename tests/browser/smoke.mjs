@@ -215,9 +215,29 @@ try {
     .getByRole('dialog', { name: '메시지 삭제', exact: true })
     .getByRole('button', { name: '취소', exact: true })
     .click();
+  async function responsive(label) {
+    for (const width of [360, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+          ),
+        )
+        .toBe(true);
+      for (const panel of await page.locator('.feature-page,.editor').all())
+        expect(
+          await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+          label + ' form overflow at ' + width,
+        ).toBe(true);
+      if (artifacts) await page.screenshot({ path: join(artifacts, label + '-' + width + '.png') });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
   await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await expect(page.getByLabel(/솔직함 ·/)).toBeVisible();
+  await responsive('character-editor');
   const honesty = page.getByLabel('솔직함 수치', { exact: true }),
     beforeHonesty = await honesty.inputValue();
   await honesty.fill('77');
@@ -251,6 +271,7 @@ try {
   await page.getByLabel('이전 버전 비교').selectOption('1');
   await expect(page.getByLabel('별명 · 쉼표로 구분', { exact: true })).toHaveValue('브라우저 별명');
   await expect(page.locator('.editor table')).toContainText('presentation');
+  await responsive('version-compare');
   await page.getByRole('button', { name: '같은 질문으로 두 버전 비교', exact: true }).click();
   await expect(page.locator('.preview-response')).toHaveCount(2);
   await page.getByRole('button', { name: '이 버전을 새 버전으로 복원', exact: true }).click();
@@ -287,6 +308,7 @@ try {
   await page.getByLabel('기억할 내용').fill('게임 이름은 별숲이야');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('별숲');
+  await responsive('memories');
   await page.getByLabel('출처 메시지').selectOption({ index: 1 });
   await page.getByLabel('기억할 내용').fill('게임 이름은 별숲이야');
   await page.getByLabel('내가 확인한 사실로 저장').uncheck();
@@ -323,6 +345,7 @@ try {
   await page.getByRole('button', { name: '정정 저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('새별숲');
   await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  await responsive('connections');
   const participationPanel = page.locator('.participation-panel');
   await page.getByLabel('방 참여 모드', { exact: true }).selectOption('CONVERSATION');
   await page.getByLabel('후속 발언 허용 시간', { exact: true }).fill('12');
@@ -368,6 +391,7 @@ try {
   await expect(page.getByRole('heading', { name: '사용량과 한도' })).toBeVisible();
   const overview = page.locator('.operational-overview');
   await expect(overview.getByRole('heading', { name: '운영 집계', exact: true })).toBeVisible();
+  await responsive('operations');
   await page.getByLabel('운영 플랫폼', { exact: true }).selectOption('web');
   await page.getByLabel('운영 작업', { exact: true }).selectOption('text');
   await page.getByRole('button', { name: '운영 필터 적용', exact: true }).click();
