@@ -12,7 +12,11 @@ export interface EmbeddingPort {
   name: string;
   model: string;
   version: string;
-  embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  embed(
+    texts: string[],
+    signal?: AbortSignal,
+    context?: import('./types.js').ModelContext,
+  ): Promise<number[][]>;
 }
 export const embeddingConfigSchema = z
   .object({
@@ -84,7 +88,12 @@ export class MemoryIndex {
       vectors = allowed.map((memory) => ({ memory, index: this.match(memory.id, memory.text) }));
     if (!vectors.some((row) => row.index)) return fallback();
     try {
-      const output = await this.provider.embed([query], signal),
+      const output = await this.provider.embed([query], signal, {
+          actorId: context.actorId,
+          roomId: context.room.id,
+          characterId: context.room.characterId,
+          temporary: context.room.kind === 'temporary',
+        }),
         queryVector = z.array(z.number().finite()).min(1).parse(output[0]);
       signal?.throwIfAborted();
       if (!this.valid(context)) return [];
@@ -167,6 +176,12 @@ export class MemoryIndex {
           await this.provider.embed(
             batch.map((m) => m.text),
             signal,
+            {
+              actorId: context.actorId,
+              roomId: context.room.id,
+              characterId: context.room.characterId,
+              temporary: context.room.kind === 'temporary',
+            },
           ),
         );
       if (

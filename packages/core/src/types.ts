@@ -120,6 +120,7 @@ export interface ModelOutput {
   tokens: number;
   incomplete?: boolean;
   streamed?: boolean;
+  usage?: import('./usage.js').UsageObservation;
 }
 export interface TextProvider {
   name: string;

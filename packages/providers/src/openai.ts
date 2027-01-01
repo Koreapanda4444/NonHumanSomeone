@@ -1,3 +1,4 @@
+import { tokenUsage } from '../../core/src/usage.js';
 import { z } from 'zod';
 import type { TextProvider, ModelInput } from '../../core/src/types.js';
 import { post, type Fetch } from './http.js';
@@ -10,7 +11,13 @@ const schema = z.object({
       }),
     )
     .default([]),
-  usage: z.object({ total_tokens: z.number() }).optional(),
+  usage: z
+    .object({
+      total_tokens: z.number().optional(),
+      input_tokens: z.number().optional(),
+      output_tokens: z.number().optional(),
+    })
+    .optional(),
   status: z.string().optional(),
 });
 export class OpenAIProvider implements TextProvider {
@@ -70,6 +77,11 @@ export class OpenAIProvider implements TextProvider {
         .join('\n')
         .trim(),
       tokens: response.usage?.total_tokens ?? 0,
+      usage: tokenUsage(
+        response.usage?.input_tokens,
+        response.usage?.output_tokens,
+        response.usage?.total_tokens,
+      ),
       incomplete: response.status === 'incomplete',
     };
   }

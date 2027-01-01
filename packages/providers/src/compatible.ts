@@ -1,3 +1,4 @@
+import { tokenUsage, type UsageObservation } from '../../core/src/usage.js';
 import { z } from 'zod';
 import {
   compatibleConnectionSchema,
@@ -93,6 +94,7 @@ export class CompatibleProvider implements TextProvider {
       text: choice.message.content ?? '',
       tokens:
         r.usage?.total_tokens ?? (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0),
+      usage: tokenUsage(r.usage?.prompt_tokens, r.usage?.completion_tokens, r.usage?.total_tokens),
       incomplete: choice.finish_reason === 'length',
     };
   }
@@ -119,6 +121,7 @@ export class CompatibleProvider implements TextProvider {
       done = false,
       finish: string | undefined,
       total = 0;
+    let observed: UsageObservation = tokenUsage(undefined, undefined, undefined);
     try {
       for await (const data of sseData(response, input.signal)) {
         if (data === '[DONE]') {
@@ -143,6 +146,12 @@ export class CompatibleProvider implements TextProvider {
           })
           .parse(raw);
         if (r.usage)
+          observed = tokenUsage(
+            r.usage.prompt_tokens,
+            r.usage.completion_tokens,
+            r.usage.total_tokens,
+          );
+        if (r.usage)
           total =
             r.usage.total_tokens ?? (r.usage.prompt_tokens ?? 0) + (r.usage.completion_tokens ?? 0);
         const c = r.choices.find((c) => (c.index ?? 0) === 0);
@@ -157,7 +166,13 @@ export class CompatibleProvider implements TextProvider {
       }
       input.signal?.throwIfAborted();
       if (!done || !finish) throw new ProviderError('stream_incomplete');
-      return { text, tokens: total, incomplete: finish === 'length', streamed: true };
+      return {
+        text,
+        tokens: total,
+        incomplete: finish === 'length',
+        streamed: true,
+        usage: observed,
+      };
     } catch (e) {
       input.signal?.throwIfAborted();
       if (sequence > 0)

@@ -26,6 +26,12 @@ interface Usage {
   calls: number;
   tokens: number;
   currencyCost: number | null;
+  totals?: {
+    totalTokens: number | null;
+    unknownCalls: number;
+    images: number | null;
+    audioSeconds: number | null;
+  };
   byProvider: Record<string, { calls: number; tokens: number }>;
   errors: { id: string; category: string; at: number; provider: string }[];
 }
@@ -234,7 +240,10 @@ export function OperationsPage() {
             <span>누적 호출</span>
           </div>
           <div>
-            <strong>{usage?.tokens ?? 0}</strong>
+            <strong>{usage?.totals?.totalTokens ?? (usage?.calls ? '미제공' : 0)}</strong>
+            {!!usage?.totals?.unknownCalls && (
+              <small>사용량 미제공 {usage.totals.unknownCalls}건 포함</small>
+            )}
             <span>기록된 토큰</span>
           </div>
           <div>

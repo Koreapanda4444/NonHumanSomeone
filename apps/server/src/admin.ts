@@ -1,3 +1,4 @@
+import { usageTotals, type UsageRecord } from '../../../packages/core/src/usage.js';
 import { ModelRoutes } from '../../../packages/core/src/model-routing.js';
 import {
   compatibleConnection,
@@ -288,20 +289,59 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
     const usage = store.list<Usage>('usage');
     res.json({
       calls: usage.length,
-      tokens: usage.reduce((s, u) => s + u.tokens, 0),
+      totals: usageTotals(usage),
+      records: usage.slice(-1000).map((u) => ({
+        id: u.id,
+        provider: u.provider,
+        model: u.model ?? null,
+        task: u.task ?? null,
+        actorId: u.actorId,
+        requestId: u.requestId,
+        at: u.at,
+        status: u.status,
+        inputTokens: u.inputTokens ?? null,
+        outputTokens: u.outputTokens ?? null,
+        totalTokens: u.totalTokens ?? null,
+        images: u.images ?? null,
+        audioSeconds: u.audioSeconds ?? null,
+        source: u.source ?? 'unavailable',
+        durationMs: u.durationMs ?? null,
+        category: u.category,
+      })),
+      tokens: usage.reduce((s, u) => s + (u.tokens ?? 0), 0),
       currencyCost: null,
       byProvider: Object.fromEntries(
         [...new Set(usage.map((u) => u.provider))].map((p) => [
           p,
           {
-            calls: usage.filter((u) => u.provider === p).length,
-            tokens: usage.filter((u) => u.provider === p).reduce((s, u) => s + u.tokens, 0),
+            tokens: usage.filter((u) => u.provider === p).reduce((s, u) => s + (u.tokens ?? 0), 0),
+            ...usageTotals(usage.filter((u) => u.provider === p)),
           },
         ]),
       ),
       errors: usage
         .filter((u) => u.status === 'failed')
         .map((u) => ({ id: u.id, provider: u.provider, at: u.at, category: u.category })),
+    });
+  });
+  app.get('/api/v1/usage', (req, res) => {
+    const own = store.list<UsageRecord>('usage').filter((u) => u.actorId === req.user!.id);
+    res.json({
+      totals: usageTotals(own),
+      records: own.slice(-100).map((u) => ({
+        id: u.id,
+        provider: u.provider,
+        model: u.model,
+        task: u.task,
+        at: u.at,
+        status: u.status,
+        inputTokens: u.inputTokens,
+        outputTokens: u.outputTokens,
+        totalTokens: u.totalTokens,
+        images: u.images,
+        audioSeconds: u.audioSeconds,
+        source: u.source,
+      })),
     });
   });
   app.get('/api/v1/admin/deliveries', owner, (_req, res) =>

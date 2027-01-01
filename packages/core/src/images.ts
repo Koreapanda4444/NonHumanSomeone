@@ -1,3 +1,4 @@
+import { UsageLedger } from './usage.js';
 import {
   imagePrompt,
   imageOptionsSchema,
@@ -150,19 +151,27 @@ export class ImageController {
     const at = this.now(),
       day = new Date(at).setUTCHours(0, 0, 0, 0),
       provider = this.provider;
-    const id = 'image:' + crypto.randomUUID();
+    const id = 'image:' + crypto.randomUUID(),
+      ledger = new UsageLedger(this.store, this.now);
     this.store.transaction(() => {
       const calls = this.store
         .list<{ id: string; provider: string; at: number }>('usage')
         .filter((u) => u.provider === provider.name + ':image' && u.at >= day).length;
       if (calls >= this.dailyLimit) throw Error('Image daily limit reached');
-      this.store.put('usage', {
+      ledger.reserve({
         id,
         provider: provider.name + ':image',
-        at,
-        tokens: 0,
-        status: 'reserved',
+        providerId: provider.name,
+        model: provider.model,
+        task: 'image',
         kind: 'image',
+        context: {
+          actorId: input.actorId,
+          roomId: input.room.id,
+          characterId: input.room.characterId,
+          requestId: input.job?.requestId,
+          temporary: input.room.kind === 'temporary',
+        },
       });
     });
     state('queued');
@@ -197,6 +206,7 @@ export class ImageController {
             : input.text,
       };
       const result = await provider.generate(imagePrompt(request), input.signal, options);
+      ledger.observe(id, { images: 1, source: 'measured' });
       input.signal?.throwIfAborted();
       if (input.job?.allowed && !input.job.allowed()) throw Error('scope_changed');
       const mediaId = await this.save(input.actorId, input.room, result.bytes, result.mime, {
@@ -209,14 +219,7 @@ export class ImageController {
         input.signal?.throwIfAborted();
         throw Error('scope_changed');
       }
-      this.store.put('usage', {
-        id,
-        provider: provider.name + ':image',
-        at,
-        tokens: 0,
-        status: 'success',
-        kind: 'image',
-      });
+      ledger.finish(id, 'success');
       return {
         text: '이미지를 만들었어.',
         tokens: 0,
@@ -224,17 +227,19 @@ export class ImageController {
         generation: state('succeeded'),
       };
     } catch {
-      this.store.put('usage', {
+      ledger.finish(
         id,
-        provider: provider.name + ':image',
-        at,
-        tokens: 0,
-        status: input.signal?.aborted ? 'cancelled' : 'failed',
-        kind: 'image',
-        category: 'generation_failed',
-      });
+        input.signal?.aborted || (input.job?.allowed && !input.job.allowed())
+          ? 'cancelled'
+          : 'failed',
+        'generation_failed',
+      );
       return {
-        generation: state(input.signal?.aborted ? 'cancelled' : 'failed'),
+        generation: state(
+          input.signal?.aborted || (input.job?.allowed && !input.job.allowed())
+            ? 'cancelled'
+            : 'failed',
+        ),
         text: '이미지를 만들지 못했어. 설정이나 공급자 상태를 확인한 뒤 다시 시도해줘.',
         tokens: 0,
       };

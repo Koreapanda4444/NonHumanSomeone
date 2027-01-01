@@ -1,3 +1,4 @@
+import { tokenUsage } from '../../core/src/usage.js';
 import { z } from 'zod';
 import type { TextProvider, ModelInput } from '../../core/src/types.js';
 import { post, type Fetch } from './http.js';
@@ -16,7 +17,13 @@ const schema = z.object({
       }),
     )
     .default([]),
-  usageMetadata: z.object({ totalTokenCount: z.number() }).optional(),
+  usageMetadata: z
+    .object({
+      totalTokenCount: z.number().optional(),
+      promptTokenCount: z.number().optional(),
+      candidatesTokenCount: z.number().optional(),
+    })
+    .optional(),
 });
 export class GeminiProvider implements TextProvider {
   readonly name = 'gemini';
@@ -66,6 +73,11 @@ export class GeminiProvider implements TextProvider {
         .join('\n')
         .trim(),
       tokens: response.usageMetadata?.totalTokenCount ?? 0,
+      usage: tokenUsage(
+        response.usageMetadata?.promptTokenCount,
+        response.usageMetadata?.candidatesTokenCount,
+        response.usageMetadata?.totalTokenCount,
+      ),
       incomplete: candidate?.finishReason === 'MAX_TOKENS',
     };
   }

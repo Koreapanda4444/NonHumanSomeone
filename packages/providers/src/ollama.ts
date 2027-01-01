@@ -1,3 +1,4 @@
+import { tokenUsage } from '../../core/src/usage.js';
 import { z } from 'zod';
 import type { TextProvider, ModelInput } from '../../core/src/types.js';
 import { ollamaConnectionSchema, type OllamaConnection } from '../../core/src/local-models.js';
@@ -128,6 +129,7 @@ export class OllamaProvider implements TextProvider {
     return {
       text: r.message.content,
       tokens: (r.prompt_eval_count ?? 0) + (r.eval_count ?? 0),
+      usage: tokenUsage(r.prompt_eval_count, r.eval_count, undefined),
       incomplete: r.done_reason === 'length',
     };
   }

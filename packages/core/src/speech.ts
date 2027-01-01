@@ -1,3 +1,4 @@
+import { UsageLedger, type UsageRecord } from './usage.js';
 import { CharacterCatalog } from './characters.js';
 import { randomUUID } from 'node:crypto';
 import type { Repository, Room } from './ports.js';
@@ -53,26 +54,38 @@ export class SpeechService {
         .filter((u) => u.kind === 'speech' && u.at >= day)
         .reduce((sum, u) => sum + (u.seconds ?? 0), 0);
       if (used + seconds > this.dailySeconds) throw Error('Daily speech limit reached');
-      this.store.put('usage', {
-        id,
-        provider: kind === 'stt' ? this.stt?.name + ':stt' : this.tts?.name + ':tts',
-        at,
-        kind: 'speech',
-        tokens: 0,
-        seconds,
-        status: 'reserved',
-      });
+      new UsageLedger(this.store, this.now).reserve(
+        {
+          id,
+          provider: (kind === 'stt' ? this.stt?.name : this.tts?.name) + ':' + kind,
+          providerId: kind === 'stt' ? this.stt?.name : this.tts?.name,
+          model: kind === 'stt' ? this.stt?.modelId : this.tts?.modelId,
+          task: kind,
+          kind: 'speech',
+          seconds,
+          context: {
+            actorId,
+            roomId: room.id,
+            characterId: room.characterId,
+            requestId: id,
+            temporary: room.kind === 'temporary',
+          },
+        },
+        kind === 'stt' ? { audioSeconds: seconds, source: 'measured' } : {},
+      );
     });
     return id;
   }
-  private finish(id: string, seconds: number, success: boolean) {
-    const u = this.store.get<{ id: string }>('usage', id)!;
-    this.store.put('usage', {
-      ...u,
-      seconds,
-      status: success ? 'success' : 'failed',
-      ...(success ? {} : { category: 'speech_failed' }),
-    });
+  private finish(id: string, seconds: number, success: boolean, cancelled = false) {
+    const ledger = new UsageLedger(this.store, this.now),
+      u = this.store.get<UsageRecord>('usage', id)!;
+    this.store.put('usage', { ...u, seconds });
+    if (success) ledger.observe(id, { audioSeconds: seconds, source: 'measured' });
+    ledger.finish(
+      id,
+      success ? 'success' : cancelled ? 'cancelled' : 'failed',
+      success ? undefined : 'speech_failed',
+    );
   }
   async transcribe(
     actorId: string,
@@ -92,7 +105,7 @@ export class SpeechService {
       this.finish(id, audio.seconds, true);
       return { text, rawAudioRetained: false };
     } catch (e) {
-      this.finish(id, audio.seconds, false);
+      this.finish(id, audio.seconds, false, signal?.aborted);
       throw e;
     }
   }
@@ -112,7 +125,7 @@ export class SpeechService {
       this.finish(id, audio.seconds, true);
       return audio.wav;
     } catch (e) {
-      this.finish(id, 60, false);
+      this.finish(id, 60, false, signal?.aborted);
       throw e;
     }
   }

@@ -1,3 +1,4 @@
+import { tokenUsage } from '../../core/src/usage.js';
 import { z } from 'zod';
 import type { TextProvider, ModelInput } from '../../core/src/types.js';
 import { post, type Fetch } from './http.js';
@@ -10,7 +11,13 @@ const schema = z.object({
       }),
     )
     .default([]),
-  usage: z.object({ total_tokens: z.number() }).optional(),
+  usage: z
+    .object({
+      total_tokens: z.number().optional(),
+      prompt_tokens: z.number().optional(),
+      completion_tokens: z.number().optional(),
+    })
+    .optional(),
 });
 export class OpenRouterProvider implements TextProvider {
   readonly name = 'openrouter';
@@ -65,6 +72,7 @@ export class OpenRouterProvider implements TextProvider {
     return {
       text: r.choices[0]?.message.content?.trim() ?? '',
       tokens: r.usage?.total_tokens ?? 0,
+      usage: tokenUsage(r.usage?.prompt_tokens, r.usage?.completion_tokens, r.usage?.total_tokens),
       incomplete: r.choices[0]?.finish_reason === 'length',
     };
   }

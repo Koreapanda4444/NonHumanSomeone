@@ -3,5 +3,5 @@ import { OllamaEmbeddings } from '../../../packages/providers/src/ollama-embeddi
 import type { Repository } from '../../../packages/core/src/ports.js';
 export function configuredEmbedding(store: Repository) {
   const config = embeddingConfig(store);
-  return config.enabled ? new OllamaEmbeddings(config) : undefined;
+  return config.enabled ? new OllamaEmbeddings(config, undefined, store) : undefined;
 }

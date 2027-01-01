@@ -1,17 +1,10 @@
+import { UsageLedger, usageObservationSchema, type UsageRecord } from '../../core/src/usage.js';
 import { incompleteKorean } from '../../core/src/sentence-quality.js';
-import { randomUUID } from 'node:crypto';
 import type { Repository } from '../../core/src/ports.js';
 import type { TextProvider, ModelInput, ModelOutput, Clock } from '../../core/src/types.js';
 import { systemClock } from '../../core/src/types.js';
 import { ProviderError } from './http.js';
-export interface Usage {
-  id: string;
-  provider: string;
-  at: number;
-  tokens: number;
-  status: 'reserved' | 'success' | 'failed';
-  category?: string;
-}
+export type Usage = UsageRecord;
 export const incomplete = incompleteKorean;
 export class GovernedProvider implements TextProvider {
   readonly name: string;
@@ -40,13 +33,8 @@ export class GovernedProvider implements TextProvider {
       input.signal?.throwIfAborted();
       const at = this.clock.now();
       const start = new Date(at).setUTCHours(0, 0, 0, 0);
-      const usage: Usage = {
-        id: randomUUID(),
-        provider: this.name,
-        at,
-        tokens: 0,
-        status: 'reserved',
-      };
+      const ledger = new UsageLedger(this.store, () => this.clock.now());
+      let usage!: UsageRecord;
       this.store.transaction(() => {
         if (
           this.store.list<Usage>('usage').filter((x) => x.at >= start && x.provider === this.name)
@@ -55,11 +43,19 @@ export class GovernedProvider implements TextProvider {
             ?.dailyCalls ?? this.dailyCalls)
         )
           throw new ProviderError('daily_limit');
-        this.store.put('usage', usage);
+        usage = ledger.reserve({
+          provider: this.name,
+          model: this.modelId,
+          task: input.purpose ?? 'text',
+          context: input.context,
+          attempt: attempt + 1,
+        });
       });
       try {
         const result = await this.provider.generate(request);
-        this.store.put('usage', { ...usage, tokens: result.tokens, status: 'success' });
+        ledger.observe(usage.id, result.usage ?? usageObservationSchema.parse({}), result.tokens);
+        input.signal?.throwIfAborted();
+        ledger.finish(usage.id, 'success');
         if (input.purpose && input.purpose !== 'text') return result;
         if (!result.text.trim() || result.incomplete || incomplete(result.text)) {
           if (repair || attempt === 2) throw new ProviderError('invalid_response');
@@ -81,7 +77,12 @@ export class GovernedProvider implements TextProvider {
       } catch (e) {
         const code =
           e instanceof ProviderError ? e.code : e instanceof TypeError ? 'transient' : 'failed';
-        this.store.put('usage', { ...usage, status: 'failed', category: code });
+        ledger.finish(
+          usage.id,
+          input.signal?.aborted ? 'cancelled' : 'failed',
+          input.signal?.aborted ? 'cancelled' : code,
+        );
+        input.signal?.throwIfAborted();
         if (input.purpose === 'classification') throw e;
         if (!['transient', 'rate_limit'].includes(code) || attempt === 2) throw e;
         await this.wait(Math.min(2000, 200 * 2 ** attempt));
