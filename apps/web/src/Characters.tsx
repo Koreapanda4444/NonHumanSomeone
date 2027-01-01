@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { api, errorText, type User } from './api.js';
+import { Attachment } from './Attachment.js';
+import type { ModelEntry } from '../../../packages/core/src/models.js';
+import { useEffect, useRef, useState } from 'react';
+import { api, uploadFile, errorText, type User } from './api.js';
 import type { Room } from './Workspace.js';
 import type { Character } from '../../../packages/core/src/characters.js';
 type Record = Character & { revision: number; active: boolean; characterId?: string };
@@ -100,6 +102,46 @@ export function CharactersPage({
     [replacement, setReplacement] = useState(''),
     [usage, setUsage] = useState<{ name: string; id: string }[]>([]);
   const owner = user.role === 'owner';
+  const [models, setModels] = useState<ModelEntry[]>([]),
+    [routes, setRoutes] = useState<{ [key: string]: string }>({}),
+    [voices, setVoices] = useState<string[]>([]),
+    [baseline, setBaseline] = useState<Character>();
+  const editorEpoch = useRef(0),
+    profileUpload = useRef<AbortController | undefined>(undefined);
+  function closeEditor() {
+    editorEpoch.current++;
+    profileUpload.current?.abort();
+    setDraft(undefined);
+  }
+  function resetDraft() {
+    if (!baseline) return;
+    setDraft(structuredClone(baseline));
+    setInterestsText(baseline.interests.join(', '));
+    setConflictsText(baseline.conflicts.join(', '));
+    setError('');
+  }
+  useEffect(() => {
+    const abort = new AbortController();
+    void api<{ voices?: string[] }>('/voice/status', 'GET', undefined, abort.signal)
+      .then((v) => setVoices(v.voices ?? []))
+      .catch(() => {});
+    if (owner)
+      void Promise.all([
+        api<{ models: ModelEntry[] }>('/admin/models', 'GET', undefined, abort.signal),
+        api<{ [key: string]: string }>('/admin/models/routes', 'GET', undefined, abort.signal),
+      ])
+        .then(([m, r]) => {
+          setModels(m.models);
+          setRoutes(r);
+        })
+        .catch((e) => {
+          if (!abort.signal.aborted) setError(errorText(e));
+        });
+    return () => {
+      abort.abort();
+      profileUpload.current?.abort();
+    };
+  }, [owner]);
   const load = () => {
     void api<Record[]>('/characters')
       .then(setList)
@@ -107,6 +149,9 @@ export function CharactersPage({
   };
   useEffect(load, []);
   function open(c: Record) {
+    editorEpoch.current++;
+    profileUpload.current?.abort();
+    setBaseline(structuredClone(definition(c)));
     setDraft(definition(c));
     setInterestsText(c.interests.join(', '));
     setConflictsText(c.conflicts.join(', '));
@@ -136,14 +181,15 @@ export function CharactersPage({
   }
   async function save() {
     if (!draft) return;
+    const epoch = editorEpoch.current;
     const result = await action(
       editing ? '/characters/' + draft.id : '/characters',
       editing ? 'PATCH' : 'POST',
       draft,
     );
-    if (result) {
+    if (result && epoch === editorEpoch.current) {
       setNotice('새 버전을 저장했어요.');
-      setDraft(undefined);
+      closeEditor();
     }
   }
   async function sample(compareBoth = false) {
@@ -180,8 +226,13 @@ export function CharactersPage({
         {owner && (
           <button
             className="primary"
+            disabled={busy}
             onClick={() => {
-              setDraft(blank());
+              editorEpoch.current++;
+              profileUpload.current?.abort();
+              const fresh = blank();
+              setBaseline(structuredClone(fresh));
+              setDraft(fresh);
               setInterestsText('');
               setConflictsText('');
               setEditing(false);
@@ -317,7 +368,7 @@ export function CharactersPage({
                   설정 내보내기
                 </button>
               )}
-              <button onClick={() => open(c)}>
+              <button disabled={busy} onClick={() => open(c)}>
                 {owner ? '편집 · 미리보기' : '설정 · 미리보기'}
               </button>
               {room?.ownerId === user.id && c.active && (
@@ -342,7 +393,10 @@ export function CharactersPage({
         <section className="card editor">
           <div className="toolbar">
             <h2>{editing ? '캐릭터 편집' : '새 캐릭터'}</h2>
-            <button onClick={() => setDraft(undefined)}>닫기</button>
+            <button onClick={closeEditor}>닫기</button>
+            <button disabled={busy || !owner} onClick={resetDraft}>
+              변경 취소
+            </button>
           </div>
           <fieldset disabled={!owner || busy}>
             <div className="form-grid">
@@ -362,13 +416,27 @@ export function CharactersPage({
             </div>
             <label>
               기본 음성 프리셋
-              <input
+              <select
+                aria-label="기본 음성 프리셋"
                 value={draft.presentation.defaultVoice}
-                placeholder="서버 기본 음성"
                 onChange={(e) =>
                   update('presentation', { ...draft.presentation, defaultVoice: e.target.value })
                 }
-              />
+              >
+                <option value="">서버 기본 음성</option>
+                {voices.map((voice) => (
+                  <option key={voice} value={voice}>
+                    {voice}
+                  </option>
+                ))}
+                {draft.presentation.defaultVoice &&
+                  !voices.includes(draft.presentation.defaultVoice) && (
+                    <option value={draft.presentation.defaultVoice}>
+                      {draft.presentation.defaultVoice} · 현재 서버 미지원
+                    </option>
+                  )}
+              </select>
+              <small>서버에 등록된 합성 음성 프리셋만 표시해요.</small>
             </label>
             <label>
               프로필 이미지
@@ -378,29 +446,59 @@ export function CharactersPage({
                 disabled={!room}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = '';
                   if (!file || !room) return;
+                  if (
+                    !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
+                    file.size > 10 * 1024 * 1024
+                  ) {
+                    setError('프로필은 PNG·JPEG·WebP, 10 MiB 이하만 가능해요.');
+                    return;
+                  }
+                  const epoch = editorEpoch.current,
+                    abort = new AbortController();
+                  profileUpload.current?.abort();
+                  profileUpload.current = abort;
                   setBusy(true);
-                  void fetch('/api/v1/media', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: {
-                      'X-NHS-Request': '1',
-                      'X-Room-ID': room.id,
-                      'X-File-Name': encodeURIComponent(file.name),
-                      'Content-Type': file.type,
-                    },
-                    body: file,
-                  })
-                    .then(async (r) => {
-                      if (!r.ok) throw Error('이미지를 저장하지 못했어요.');
-                      const asset = await r.json();
-                      update('presentation', { ...draft.presentation, avatarMediaId: asset.id });
+                  void uploadFile(room.id, file, abort.signal)
+                    .then((asset) => {
+                      if (abort.signal.aborted || epoch !== editorEpoch.current) {
+                        void api('/media/' + asset.id, 'DELETE').catch(() => {});
+                        return;
+                      }
+                      setDraft((current) =>
+                        current
+                          ? {
+                              ...current,
+                              presentation: { ...current.presentation, avatarMediaId: asset.id },
+                            }
+                          : current,
+                      );
                     })
-                    .catch((e) => setError(errorText(e)))
-                    .finally(() => setBusy(false));
+                    .catch((e) => {
+                      if (!abort.signal.aborted && epoch === editorEpoch.current)
+                        setError(errorText(e));
+                    })
+                    .finally(() => {
+                      if (profileUpload.current === abort) {
+                        profileUpload.current = undefined;
+                        setBusy(false);
+                      }
+                    });
                 }}
               />
             </label>
+            {draft.presentation.avatarMediaId && (
+              <Attachment
+                key={draft.presentation.avatarMediaId}
+                file={{
+                  id: draft.presentation.avatarMediaId,
+                  mime: 'image/png',
+                  name: '프로필 이미지',
+                }}
+                compact
+              />
+            )}
             <fieldset>
               <legend>이미지 외형 설정 (캐릭터 버전에 함께 저장)</legend>
               {(['features', 'outfit', 'palette', 'style'] as const).map((key) => (
@@ -544,20 +642,99 @@ export function CharactersPage({
                 />
               </label>
             </div>
+            <fieldset>
+              <legend>작업별 모델 재정의</legend>
+              <p className="muted">
+                이 캐릭터의 새 버전에 적용해요. 선택하지 않으면 서버 기본값을 상속해요.
+              </p>
+              <div className="form-grid">
+                {(['text', 'classification', 'summary', 'extraction'] as const).map((task) => (
+                  <label key={task}>
+                    {
+                      {
+                        text: '일반 대화',
+                        classification: '참여 판단',
+                        summary: '요약',
+                        extraction: '기억 추출',
+                      }[task]
+                    }{' '}
+                    모델
+                    <select
+                      aria-label={task + ' 작업 모델'}
+                      value={draft.models?.[task] ?? ''}
+                      onChange={(e) => {
+                        const next = { ...draft.models };
+                        if (e.target.value) next[task] = e.target.value;
+                        else delete next[task];
+                        update('models', Object.keys(next).length ? next : undefined);
+                      }}
+                    >
+                      <option value="">서버 상속 · {routes[task] ?? '기본값'}</option>
+                      {(task === 'summary' || task === 'extraction') && (
+                        <option value="local">로컬 규칙 · 모델 호출 없음</option>
+                      )}
+                      {models
+                        .filter((m) => m.enabled && m.family === 'text' && m.tasks.includes(task))
+                        .map((m) => (
+                          <option value={m.id} key={m.id}>
+                            {m.id} · {m.provider} / {m.modelId}
+                          </option>
+                        ))}
+                      {draft.models?.[task] &&
+                        draft.models[task] !== 'local' &&
+                        !models.some(
+                          (m) =>
+                            m.enabled && m.tasks.includes(task) && m.id === draft.models?.[task],
+                        ) && (
+                          <option value={draft.models[task]}>
+                            {draft.models[task]} · 사용할 수 없는 설정
+                          </option>
+                        )}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="form-grid">
               {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
-                <label key={key}>
-                  {labels[key]} · {draft.traits[key]}
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={draft.traits[key]}
-                    onChange={(e) =>
-                      update('traits', { ...draft.traits, [key]: Number(e.target.value) })
-                    }
-                  />
-                </label>
+                <div className="trait-control" key={key}>
+                  <label>
+                    {labels[key]} · {draft.traits[key]}
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={draft.traits[key]}
+                      onChange={(e) =>
+                        update('traits', { ...draft.traits, [key]: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                  <label className="trait-number">
+                    수치
+                    <input
+                      aria-label={labels[key] + ' 수치'}
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={draft.traits[key]}
+                      aria-invalid={
+                        draft.traits[key] < 0 ||
+                        draft.traits[key] > 100 ||
+                        !Number.isInteger(draft.traits[key])
+                      }
+                      onChange={(e) =>
+                        update('traits', { ...draft.traits, [key]: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                  {(draft.traits[key] < 0 ||
+                    draft.traits[key] > 100 ||
+                    !Number.isInteger(draft.traits[key])) && (
+                    <small className="error">0–100 정수를 입력해 주세요.</small>
+                  )}
+                </div>
               ))}
             </div>
             <div className="form-grid">

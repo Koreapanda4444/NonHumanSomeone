@@ -209,6 +209,20 @@ try {
   await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await expect(page.getByLabel(/솔직함 ·/)).toBeVisible();
+  const honesty = page.getByLabel('솔직함 수치', { exact: true }),
+    beforeHonesty = await honesty.inputValue();
+  await honesty.fill('77');
+  await expect(page.getByLabel(/솔직함 ·/)).toHaveValue('77');
+  await page.getByRole('button', { name: '변경 취소', exact: true }).click();
+  await expect(honesty).toHaveValue(beforeHonesty);
+  await honesty.fill('125');
+  await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Invalid request');
+  await expect(honesty).toHaveValue('125');
+  await honesty.fill('77');
+  await page.getByLabel('text 작업 모델', { exact: true }).selectOption('runtime-text');
+  await page.getByLabel('summary 작업 모델', { exact: true }).selectOption('local');
+
   await page.getByLabel('별명 · 쉼표로 구분', { exact: true }).fill('브라우저 별명');
   await page.getByRole('button', { name: '미리보기', exact: true }).click();
   await expect(page.locator('.preview-response')).toContainText('모의');
@@ -218,8 +232,13 @@ try {
   await interests.pressSequentially('피아노');
   await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '새 버전을 저장' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
+
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await expect(interests).toHaveValue('게임, 피아노');
+  await expect(page.getByLabel('솔직함 수치', { exact: true })).toHaveValue('77');
+  await expect(page.getByLabel('summary 작업 모델', { exact: true })).toHaveValue('local');
   await page.getByLabel('이전 버전 비교').selectOption('1');
   await expect(page.getByLabel('별명 · 쉼표로 구분', { exact: true })).toHaveValue('브라우저 별명');
   await expect(page.locator('.editor table')).toContainText('presentation');
