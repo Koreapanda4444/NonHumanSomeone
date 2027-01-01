@@ -1,5 +1,5 @@
 import { memoryTypeSchema, memoryType, type MemoryType } from './memory-types.js';
-import { searchMemories } from './search.js';
+import { searchMemories, terms } from './search.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Room, Repository } from './ports.js';
@@ -20,6 +20,8 @@ export interface Memory extends ScopedRecord {
   kind: 'fact' | 'inference' | 'episode';
   keywords: string[];
   replacedBy?: string;
+  mergedInto?: string;
+  mergedFrom?: { id: string; status: string }[];
 }
 export class MemoryService {
   constructor(readonly store: Repository) {}
@@ -273,6 +275,91 @@ export class MemoryService {
     const m = this.store.get<Memory>('memories', id);
     if (!m || m.ownerId !== actorId) throw Error('Forbidden memory');
     return m;
+  }
+  duplicates(context: ReadContext, id: string) {
+    const memory = this.owned(context.actorId, id);
+    if (memory.scopeId !== scopeFor(context.room)) throw Error('Invalid merge scope');
+    const query = terms(memory.text);
+    return this.store
+      .list<Memory>('memories')
+      .filter(
+        (m) =>
+          m.id !== id &&
+          m.ownerId === context.actorId &&
+          m.scopeId === memory.scopeId &&
+          m.characterId === memory.characterId &&
+          m.expiresAt > context.now &&
+          ['approved', 'candidate'].includes(m.status),
+      )
+      .map((m) => {
+        const target = terms(m.text),
+          shared = [...query].filter((t) => target.has(t)).length,
+          similarity = shared / Math.max(1, new Set([...query, ...target]).size);
+        return { memory: m, similarity };
+      })
+      .filter((row) => row.similarity >= 0.6)
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, 10);
+  }
+  merge(context: ReadContext, ids: string[], primaryId: string) {
+    z.array(z.string()).min(2).max(10).parse(ids);
+    if (new Set(ids).size !== ids.length || !ids.includes(primaryId))
+      throw Error('Invalid merge selection');
+    const originals = ids.map((id) => this.owned(context.actorId, id));
+    if (
+      originals.some(
+        (m) =>
+          m.scopeId !== scopeFor(context.room) ||
+          m.characterId !== context.room.characterId ||
+          m.expiresAt <= context.now ||
+          !['approved', 'candidate'].includes(m.status),
+      )
+    )
+      throw Error('Invalid merge scope');
+    const primary = originals.find((m) => m.id === primaryId)!;
+    const merged: Memory = {
+      ...primary,
+      id: randomUUID(),
+      sourceIds: [...new Set(originals.flatMap((m) => m.sourceIds))],
+      createdAt: context.now,
+      expiresAt: Math.min(...originals.map((m) => m.expiresAt)),
+      status: originals.every((m) => m.status === 'approved') ? 'approved' : 'candidate',
+      mergedFrom: originals.map((m) => ({ id: m.id, status: m.status })),
+      mergedInto: undefined,
+    };
+    return this.store.transaction(() => {
+      this.store.put('memories', merged);
+      for (const old of originals) this.invalidate(context.room.id, [], old.id, context.now);
+      for (const old of originals)
+        this.store.put('memories', { ...old, status: 'merged', mergedInto: merged.id });
+      return merged;
+    });
+  }
+  unmerge(context: ReadContext, id: string) {
+    const merged = this.owned(context.actorId, id);
+    if (
+      merged.scopeId !== scopeFor(context.room) ||
+      !merged.mergedFrom ||
+      !['approved', 'candidate'].includes(merged.status)
+    )
+      throw Error('Invalid merge reversal');
+    const originals = merged.mergedFrom.map((ref) => ({
+      ref,
+      memory: this.owned(context.actorId, ref.id),
+    }));
+    if (originals.some(({ memory }) => memory.status !== 'merged' || memory.mergedInto !== id))
+      throw Error('Source changed; cannot undo merge');
+    return this.store.transaction(() => {
+      this.invalidate(context.room.id, [], id, context.now);
+      this.store.put('memories', { ...merged, status: 'deleted', text: '' });
+      for (const { ref, memory } of originals)
+        this.store.put('memories', { ...memory, status: ref.status, mergedInto: undefined });
+      return originals.map(({ memory, ref }) => ({
+        ...memory,
+        status: ref.status,
+        mergedInto: undefined,
+      }));
+    });
   }
   search(context: ReadContext, query: string, budget = 5000) {
     return searchMemories(this.readable(context), query, budget);

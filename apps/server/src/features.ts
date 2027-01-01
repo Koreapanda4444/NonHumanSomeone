@@ -305,6 +305,22 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         ),
       );
   });
+  app.get('/api/v1/memories/:id/duplicates', (req, res) =>
+    res.json(
+      memories.duplicates(context(deps, req, z.string().parse(req.query.roomId)), param(req, 'id')),
+    ),
+  );
+  app.post('/api/v1/memories/merge', (req, res) => {
+    const input = z
+      .object({ roomId: z.string(), ids: z.array(z.string()), primaryId: z.string() })
+      .strict()
+      .parse(req.body);
+    res.json(memories.merge(context(deps, req, input.roomId), input.ids, input.primaryId));
+  });
+  app.post('/api/v1/memories/:id/unmerge', (req, res) => {
+    const input = z.object({ roomId: z.string() }).strict().parse(req.body);
+    res.json(memories.unmerge(context(deps, req, input.roomId), param(req, 'id')));
+  });
   app.patch('/api/v1/memories/:id', (req, res) => {
     const input = z
       .object({
