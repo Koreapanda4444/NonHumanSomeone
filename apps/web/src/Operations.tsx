@@ -1,3 +1,4 @@
+import { ImageSettings } from './ImageSettings.js';
 import { useTimezone } from './Timezone.js';
 import { useEffect, useState } from 'react';
 import { api, errorText } from './api.js';
@@ -342,6 +343,7 @@ export function OperationsPage() {
           이미지 생성 사용
         </label>
       </section>
+      <ImageSettings />
       <section className="card">
         <h2>전송 기록</h2>
         <p className="muted">

@@ -1,3 +1,8 @@
+import {
+  imageConfigurationSchema,
+  type ImageConfiguration,
+} from '../../../packages/core/src/image-settings.js';
+import { imageOptionsSupported } from '../../../packages/core/src/image-request.js';
 import { prepareAttachments } from './attachments.js';
 import type { Engine } from '../../../packages/core/src/engine.js';
 import { ImageController, type ImageProvider } from '../../../packages/core/src/images.js';
@@ -51,6 +56,79 @@ export function configureImages(
     undefined,
     Number.isInteger(daily) && daily > 0 ? daily : 10,
   );
+  const build = (name: 'openai' | 'gemini', modelId: string) => {
+    if (!/^[-\w.]+$/.test(modelId)) throw Error('Image model ID required');
+    const credential = name === 'openai' ? openaiKey : geminiKey;
+    if (!credential) throw Error('Image provider credentials unavailable');
+    return name === 'openai'
+      ? new OpenAIImages(credential, modelId, transport)
+      : new GeminiImages(credential, modelId, transport);
+  };
+  const defaults = (name: 'openai' | 'gemini'): ImageConfiguration => ({
+    provider: name,
+    model: env[name.toUpperCase() + '_IMAGE_MODEL']?.trim() ?? (kind === name ? (model ?? '') : ''),
+    format: 'auto',
+    size: 'auto',
+    dailyLimit: controller.dailyLimit,
+  });
+  const saved = (name: 'openai' | 'gemini') =>
+    imageConfigurationSchema.parse(
+      engine.store.get<{ id: string; value: unknown }>('settings', 'image-config:' + name)?.value ??
+        defaults(name),
+    );
+  let current = imageConfigurationSchema.parse(
+    engine.store.get<{ id: string; value: unknown }>('settings', 'image-selected')?.value ?? {
+      provider: provider?.name ?? 'disabled',
+      model: provider?.model ?? '',
+      format: 'auto',
+      size: 'auto',
+      dailyLimit: controller.dailyLimit,
+    },
+  );
+  if (current.provider !== 'disabled') {
+    try {
+      controller.provider = build(current.provider, current.model);
+      controller.defaults = { format: current.format, size: current.size };
+      controller.dailyLimit = current.dailyLimit;
+    } catch {
+      controller.provider = undefined;
+    }
+  }
+  controller.management = {
+    read: () => ({
+      current,
+      providers: (['openai', 'gemini'] as const).map((name) => ({
+        name,
+        configured: Boolean(name === 'openai' ? openaiKey : geminiKey),
+        model: saved(name).model,
+        capabilities:
+          name === 'openai'
+            ? { formats: ['auto', 'png'], sizes: ['auto', '1024x1024'] }
+            : { formats: ['auto'], sizes: ['auto'] },
+      })),
+    }),
+    update: (value) => {
+      const next = imageConfigurationSchema.parse(value),
+        selected = next.provider === 'disabled' ? undefined : build(next.provider, next.model);
+      if (selected && !imageOptionsSupported(selected.capabilities, next))
+        throw Error('Unsupported image format or size');
+      engine.store.transaction(() => {
+        engine.store.put('settings', { id: 'image-selected', value: next });
+        if (next.provider !== 'disabled')
+          engine.store.put('settings', { id: 'image-config:' + next.provider, value: next });
+        engine.store.put('settings', {
+          id: 'image-runtime',
+          configured: Boolean(selected),
+          provider: next.provider,
+        });
+      });
+      current = next;
+      controller.provider = selected;
+      controller.dailyLimit = next.dailyLimit;
+      controller.defaults = { format: next.format, size: next.size };
+      return controller.management!.read();
+    },
+  };
   engine.options.image = (event, room, signal, job) =>
     controller.handle({
       actorId: actorFor(engine.store, event),

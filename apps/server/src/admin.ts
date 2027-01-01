@@ -20,6 +20,16 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/images', owner, (_req, res) => {
+    if (!deps.images?.management) throw new ApiError(503, 'Image runtime unavailable');
+    res.json(deps.images.management.read());
+  });
+  app.put('/api/v1/admin/images', owner, (req, res) => {
+    if (!deps.images?.management) throw new ApiError(503, 'Image runtime unavailable');
+    const view = deps.images.management.update(req.body);
+    permissionChange(store);
+    res.json(view);
+  });
   app.get('/api/v1/admin/embeddings', owner, (_req, res) => res.json(embeddingConfig(store)));
   app.put('/api/v1/admin/embeddings', owner, (req, res) => {
     const value = embeddingConfigSchema.parse(req.body);

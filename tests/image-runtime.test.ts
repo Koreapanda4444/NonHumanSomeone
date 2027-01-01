@@ -82,3 +82,55 @@ for (const kind of ['openai', 'gemini'] as const)
       }
     }
   });
+test('C141 image provider model options and limit are independent from text settings and persist without diagnostic calls', async () => {
+  const store = new SqliteRepository(),
+    engine = new Engine(store, new MockProvider());
+  const objects = new Map<string, Buffer>();
+  let calls = 0;
+  try {
+    const media = new MediaService(store, {
+        name: 'mock',
+        put: async (k, b) => {
+          objects.set(k, b);
+        },
+        get: async (k) => objects.get(k)!,
+        remove: async () => {},
+      }),
+      env = {
+        IMAGE_PROVIDER: 'openai',
+        IMAGE_MODEL: 'image-a',
+        OPENAI_IMAGE_API_KEY: 'synthetic-image',
+        GEMINI_IMAGE_API_KEY: 'synthetic-other',
+      };
+    const c = configureImages(engine, media, false, env, async () => {
+      calls++;
+      return Response.json({
+        data: [{ b64_json: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64') }],
+      });
+    });
+    const selected = {
+      provider: 'openai',
+      model: 'image-b',
+      format: 'png',
+      size: '1024x1024',
+      dailyLimit: 2,
+    };
+    c.management!.read();
+    assert.equal(calls, 0);
+    assert.throws(() => c.management!.update({ ...selected, format: 'webp' }), /Unsupported/);
+    assert.equal(calls, 0);
+    c.management!.update(selected);
+    assert.equal(c.provider?.model, 'image-b');
+    assert.equal(c.dailyLimit, 2);
+    assert.equal(engine.provider.name, 'mock');
+    assert.equal(store.get('settings', 'generation'), undefined);
+    const restored = configureImages(engine, media, false, env);
+    assert.equal(restored.management!.read().current.model, 'image-b');
+    assert.equal(restored.dailyLimit, 2);
+    assert.equal(restored.management!.read().providers.find((p) => p.name === 'gemini')?.model, '');
+    assert.equal(calls, 0);
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});

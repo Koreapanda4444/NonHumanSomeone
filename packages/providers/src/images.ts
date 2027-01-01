@@ -26,17 +26,21 @@ export class OpenAIImages implements ImageProvider {
         !this.capabilities.sizes.includes(options.size))
     )
       throw Error('Unsupported image options');
-    const r = z
-      .object({ data: z.array(z.object({ b64_json: base64 })).min(1) })
-      .parse(
-        await post(
-          'https://api.openai.com/v1/images/generations',
-          this.key,
-          { model: this.model, prompt, n: 1, size: '1024x1024', output_format: 'png' },
-          this.transport,
-          signal,
-        ),
-      );
+    const r = z.object({ data: z.array(z.object({ b64_json: base64 })).min(1) }).parse(
+      await post(
+        'https://api.openai.com/v1/images/generations',
+        this.key,
+        {
+          model: this.model,
+          prompt,
+          n: 1,
+          size: options?.size && options.size !== 'auto' ? options.size : '1024x1024',
+          output_format: options?.format && options.format !== 'auto' ? options.format : 'png',
+        },
+        this.transport,
+        signal,
+      ),
+    );
     return { bytes: Buffer.from(r.data[0]!.b64_json, 'base64'), mime: 'image/png' };
   }
 }

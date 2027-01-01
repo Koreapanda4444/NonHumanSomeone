@@ -76,9 +76,11 @@ export interface ImageResult {
   confirmation?: { kind: 'image'; text: string };
 }
 export class ImageController {
+  management?: import('./image-settings.js').ImageManagement;
+  defaults: ImageOptions = { format: 'auto', size: 'auto' };
   constructor(
     readonly store: Repository,
-    readonly provider: ImageProvider | undefined,
+    public provider: ImageProvider | undefined,
     readonly save: (
       actorId: string,
       room: Room,
@@ -87,7 +89,7 @@ export class ImageController {
       provenance?: { requestId: string; rootRequestId: string; sourceTurnId: string },
     ) => Promise<string>,
     private now = () => Date.now(),
-    readonly dailyLimit = 10,
+    public dailyLimit = 10,
   ) {}
   async handle(input: {
     actorId: string;
@@ -137,7 +139,7 @@ export class ImageController {
       };
     if (!permitted(intent.kind === 'alternative' ? intent.prompt : input.text, input.cap))
       return { text: '이 대화의 표현 범위 안에서 요청을 바꿔줘.', tokens: 0 };
-    const options = imageOptionsSchema.parse(input.options ?? {});
+    const options = imageOptionsSchema.parse({ ...this.defaults, ...input.options });
     if (!imageOptionsSupported(this.provider.capabilities, options))
       return {
         text: '이 이미지 공급자는 선택한 형식 또는 크기를 지원하지 않아. 지원 설정을 확인해줘. 아직 생성하지 않았어.',
