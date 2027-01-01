@@ -357,6 +357,21 @@ try {
   await page.getByRole('button', { name: '취소', exact: true }).first().click();
   await page.getByRole('button', { name: '운영 상태', exact: true }).click();
   await expect(page.getByRole('heading', { name: '사용량과 한도' })).toBeVisible();
+  const overview = page.locator('.operational-overview');
+  await expect(overview.getByRole('heading', { name: '운영 집계', exact: true })).toBeVisible();
+  await page.getByLabel('운영 플랫폼', { exact: true }).selectOption('web');
+  await page.getByLabel('운영 작업', { exact: true }).selectOption('text');
+  await page.getByRole('button', { name: '운영 필터 적용', exact: true }).click();
+  await expect(overview).toContainText('플랫폼: web');
+  await expect(overview).toContainText('비용 미확인');
+  await page.getByLabel('운영 플랫폼', { exact: true }).selectOption('instagram');
+  await page.getByRole('button', { name: '운영 필터 적용', exact: true }).click();
+  await expect(overview).toContainText('플랫폼: instagram');
+  await expect(overview.locator('.metric-grid strong').first()).toHaveText('0');
+  await page.getByLabel('운영 플랫폼', { exact: true }).selectOption('');
+  await page.getByLabel('운영 작업', { exact: true }).selectOption('');
+  await page.getByRole('button', { name: '운영 필터 적용', exact: true }).click();
+
   await expect(page.getByRole('heading', { name: '대화별 최종 적용값' })).toBeVisible();
   await page.getByRole('button', { name: '지금 백업', exact: true }).click();
   await expect(

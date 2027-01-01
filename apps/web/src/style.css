@@ -1339,3 +1339,15 @@ a {
 .participation-panel {
   overflow-wrap: anywhere;
 }
+.table-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.operational-overview .metric-grid strong {
+  overflow-wrap: anywhere;
+}
+.restore-state {
+  padding: 10px;
+  background: var(--accent-bg);
+  border-radius: 8px;
+}

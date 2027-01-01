@@ -1,3 +1,4 @@
+import { registerOperations } from './operations.js';
 import { registerParticipation } from './participation.js';
 import { resolve } from 'node:path';
 import { registerBackups } from './backups.js';
@@ -196,6 +197,7 @@ export function createApp(deps: AppDependencies) {
   const { schedules } = registerFeatures(app, deps);
   registerDevices(app, deps);
   registerParticipation(app, deps);
+  registerOperations(app, deps);
   registerLinks(app, deps);
   registerAdmin(app, deps);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

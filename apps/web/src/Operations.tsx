@@ -1,3 +1,4 @@
+import { OperationsOverview } from './OperationsOverview.js';
 import { Dialog } from './Dialog.js';
 import { ModelDiagnostics } from './ModelDiagnostics.js';
 import { FallbackSettings } from './FallbackSettings.js';
@@ -156,6 +157,7 @@ export function OperationsPage() {
         재시작으로 중단된 요청: {status?.interruptedRequests ?? 0}건. 생성·발송 중이던 요청은 자동
         재생하지 않아요.
       </p>
+      <OperationsOverview />
       <section className="card">
         <h2>자율 참여 판단</h2>
         <label>
@@ -425,6 +427,9 @@ export function OperationsPage() {
       </section>
       <section className="card">
         <h2>백업과 복구</h2>
+        <p className="restore-state">
+          복구 상태: 실행 전 · 웹에서는 무결성과 복구 조건만 확인합니다.
+        </p>
         <p>DB 스냅샷과 필요한 파일을 보관해요. 기본 보존 기간은 7일이에요.</p>
         <button
           disabled={busy || !backups.enabled}
@@ -458,7 +463,7 @@ export function OperationsPage() {
                 )
                   .then((r) =>
                     setBackupNotice(
-                      `무결성 확인 완료 · 스냅샷 이후 제한 변경 ${r.restrictionsAfterSnapshot}건을 복구 시 다시 적용해요.`,
+                      `실제 복구는 실행하지 않았어요. 서비스 중지와 새 데이터 폴더가 필요해요. 무결성 확인 완료 · 스냅샷 이후 제한 변경 ${r.restrictionsAfterSnapshot}건을 복구 시 다시 적용해요.`,
                     ),
                   )
                   .catch((e) => setError(errorText(e)));
