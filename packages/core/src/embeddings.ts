@@ -175,6 +175,8 @@ export class MemoryIndex {
       )
         throw Error('Invalid embedding dimensions');
       signal?.throwIfAborted();
+      if (!this.valid(context) || !embeddingConfig(this.store).enabled)
+        return { indexed, nextOffset: null, reason: 'scope_changed' };
       const current = service.readable({ ...context, now: this.clock.now() });
       for (const [index, memory] of batch.entries()) {
         if (!current.some((m) => m.id === memory.id && m.text === memory.text)) continue;

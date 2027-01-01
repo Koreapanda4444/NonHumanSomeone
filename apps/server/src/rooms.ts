@@ -203,6 +203,8 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     if (!t || t.role !== 'assistant') throw new ApiError(404, 'Turn not found');
     const room = roomAccess(deps, req, t.roomId);
     const source = engine.findTurn(t.sourceEventId + ':user');
+    if (source?.deleted || (source?.expiresAt ?? 0) <= now() || !source?.text)
+      throw new ApiError(404, 'Source no longer available');
     if (!source || (source.senderId !== req.user!.id && source.actorId !== req.user!.id))
       throw new ApiError(403, 'Only your own turn can be regenerated');
     const input = z

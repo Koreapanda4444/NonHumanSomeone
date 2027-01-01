@@ -19,6 +19,7 @@ const tableSchema = z.custom<Table>(
 );
 const changeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('remove'), table: tableSchema, id: z.string() }),
+  z.object({ kind: z.literal('memory_window'), id: z.string(), validUntil: z.number().finite() }),
   z.object({ kind: z.literal('redact'), table: tableSchema, id: z.string() }),
   z.object({
     kind: z.literal('participation'),
@@ -149,6 +150,13 @@ export class RevocationJournal {
         ].includes(table)
       )
         this.record({ kind: 'remove', table, id });
+      else if (
+        table === 'settings' &&
+        /^(?:memory-vector:|actor-interaction|conversation-preference:|memory-cache:|summary-cache:)/u.test(
+          id,
+        )
+      )
+        this.record({ kind: 'remove', table, id });
       else if (table === 'grants') this.record({ kind: 'grant', id });
       return;
     }
@@ -184,6 +192,16 @@ export class RevocationJournal {
       ['deleted', 'superseded'].includes(String(row.status))
     )
       this.record({ kind: 'remove', table, id });
+    if (table === 'summaries' && before?.status === 'approved' && row.status !== 'approved')
+      this.record({ kind: 'remove', table, id });
+    if (table === 'memories' && ['cancelled', 'recheck'].includes(String(row.status)))
+      this.record({ kind: 'remove', table, id });
+    if (
+      table === 'memories' &&
+      typeof row.validUntil === 'number' &&
+      row.validUntil < (typeof before?.validUntil === 'number' ? before.validUntil : Infinity)
+    )
+      this.record({ kind: 'memory_window', id, validUntil: row.validUntil });
     if (table === 'turns' && row.deleted === true) this.record({ kind: 'redact', table, id });
     if (
       table === 'inbox' &&

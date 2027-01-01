@@ -39,7 +39,10 @@ function redact(store: Repository, table: Table, id: string) {
   );
   if (!row) return;
   if (table === 'inbox')
-    store.put(table, { ...row, event: { ...row.event, text: '', attachments: [] } });
+    store.put(table, {
+      ...row,
+      event: { ...row.event, text: '', attachments: [], conversation: undefined },
+    });
   else {
     store.put(table, {
       ...row,
@@ -69,11 +72,22 @@ function removeRecord(store: Repository, table: Table, id: string) {
   if (table === 'turns') redact(store, table, id);
   store.remove(table, id);
   if (table === 'memories' || table === 'summaries')
+    store.remove('settings', 'memory-vector:' + id);
+  if (table === 'memories' || table === 'summaries')
     for (const name of ['memory_sources', 'grants'] as const)
       for (const source of store.list<{ id: string; memoryId?: string }>(name))
         if (source.memoryId === id) store.remove(name, source.id);
 }
 export function applyRestriction(store: Repository, change: Restriction) {
+  if (change.kind === 'memory_window') {
+    const row = store.get<{ id: string; validUntil?: number }>('memories', change.id);
+    if (row)
+      store.put('memories', {
+        ...row,
+        validUntil: Math.min(row.validUntil ?? Infinity, change.validUntil),
+      });
+    return;
+  }
   if (change.kind === 'participation') {
     const { kind: _, ...row } = change;
     store.put('settings', { ...row, automatic: false });

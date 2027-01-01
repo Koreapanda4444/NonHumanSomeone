@@ -240,6 +240,33 @@ export class Engine {
         );
       });
   }
+  private memoryContextAllowed(turn: Turn) {
+    if (!turn.memoryIds?.length) return true;
+    const room = this.store.get<Room>('rooms', turn.roomId),
+      source = this.sourceEvent(turn.sourceEventId);
+    if (!room || !source) return false;
+    const character = new CharacterCatalog(this.store).revision(room.characterId, room.revision),
+      actorId = actorFor(this.store, source),
+      cap = ceiling(
+        room.rating,
+        character.rating,
+        this.store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+        this.store.get<{ id: string; value: number }>('settings', 'user-rating:' + actorId)
+          ?.value ?? 0,
+      ),
+      allowed = new Set(
+        new MemoryService(this.store)
+          .readable({
+            actorId,
+            room,
+            now: this.clock.now(),
+            cap,
+            identityId: identityKey(source.platform, source.accountId, source.senderId),
+          })
+          .map((m) => m.id),
+      );
+    return turn.memoryIds.every((id) => allowed.has(id));
+  }
   deliveryAllowed(turn: Turn) {
     const room = this.store.get<Room>('rooms', turn.roomId);
     return Boolean(
@@ -248,6 +275,7 @@ export class Engine {
       room &&
       this.automaticStillRelevant(turn) &&
       this.partialStillRelevant(turn) &&
+      this.memoryContextAllowed(turn) &&
       (() => {
         const source = this.sourceEvent(turn.sourceEventId);
         return (

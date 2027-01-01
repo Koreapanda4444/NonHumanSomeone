@@ -144,6 +144,22 @@ export class MemoryService {
   }
   invalidate(roomId: string, sourceIds: string[], memoryId: string, now: number) {
     this.store.remove('settings', 'memory-vector:' + memoryId);
+    const original =
+        this.store.get<Memory>('memories', memoryId) ??
+        this.store.get<Memory>('summaries', memoryId),
+      actors = new Set<string>(original ? [original.ownerId] : []);
+    for (const t of this.store.list<Turn>('turns'))
+      if (sourceIds.includes(t.id) && t.role === 'user') actors.add(t.actorId ?? t.senderId);
+    for (const row of this.store.list<{ id: string; roomId?: string; actorId?: string }>(
+      'settings',
+    ))
+      if (
+        row.id.startsWith('actor-interaction') &&
+        row.roomId === roomId &&
+        row.actorId &&
+        actors.has(row.actorId)
+      )
+        this.store.remove('settings', row.id);
     for (const state of this.store.list<{ id: string; roomId?: string }>('interaction_states'))
       if (state.id.startsWith('conversation:') && state.roomId === roomId)
         this.store.remove('interaction_states', state.id);
@@ -176,7 +192,7 @@ export class MemoryService {
         if (incoming)
           this.store.put('inbox', {
             ...incoming,
-            event: { ...incoming.event, text: '', attachments: [] },
+            event: { ...incoming.event, text: '', attachments: [], conversation: undefined },
           });
       }
     for (const table of ['memories', 'summaries'] as const)
@@ -188,6 +204,7 @@ export class MemoryService {
             text: '',
             ...(table === 'summaries' ? { invalidationReason: 'source_changed' } : {}),
           });
+          this.store.remove('settings', 'memory-vector:' + m.id);
           this.store.put('tombstones', { id: table + ':' + m.id, table, entityId: m.id, at: now });
         }
     for (const action of this.store.list<{ id: string; payloadRef: string; status: string }>(
