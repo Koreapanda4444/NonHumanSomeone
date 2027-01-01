@@ -41,7 +41,15 @@ function redact(store: Repository, table: Table, id: string) {
   if (table === 'inbox')
     store.put(table, {
       ...row,
-      event: { ...row.event, text: '', attachments: [], conversation: undefined },
+      remoteAttachments: undefined,
+      commandResult: undefined,
+      event: {
+        ...row.event,
+        text: '',
+        attachments: [],
+        attachmentIssues: undefined,
+        conversation: undefined,
+      },
     });
   else {
     store.put(table, {
@@ -54,6 +62,8 @@ function redact(store: Repository, table: Table, id: string) {
     });
     if (table === 'turns' && row.sourceEventId) redact(store, 'inbox', row.sourceEventId);
   }
+  if (table === 'inbox' && !id.startsWith('instagram-webhook:'))
+    redact(store, 'inbox', 'instagram-webhook:' + id);
   if (table === 'turns')
     for (const out of store.list<{ id: string; payloadRef?: string; status?: string }>('outbox'))
       if (out.payloadRef === id)

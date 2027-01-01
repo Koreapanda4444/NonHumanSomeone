@@ -275,7 +275,18 @@ export class MediaService {
   }
   async sweep() {
     for (const m of this.store.list<Media>('media'))
-      if (m.expiresAt <= this.now()) await this.delete(m.ownerId, m.id);
+      if (
+        m.expiresAt <= this.now() ||
+        (m.sourceTurnId &&
+          (() => {
+            const source = this.store.get<{ id: string; deleted?: boolean; expiresAt: number }>(
+              'turns',
+              m.sourceTurnId!,
+            );
+            return !source || source.deleted || source.expiresAt <= this.now();
+          })())
+      )
+        await this.delete(m.ownerId, m.id);
     for (const [id, e] of this.ephemeral)
       if (e.media.expiresAt <= this.now()) this.ephemeral.delete(id);
     await this.cleanupOrphans();

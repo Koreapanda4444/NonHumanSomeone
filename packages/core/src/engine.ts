@@ -897,7 +897,13 @@ export class Engine {
                       : undefined),
                   parentTurnId: imageFollowup?.turn.id ?? e.regeneratedFrom,
                   onState: (imageGeneration) => {
-                    turn = { ...turn, imageGeneration };
+                    const current = this.store.get<Turn>('turns', turn.id);
+                    if (!current || current.deleted || !this.store.get('rooms', room.id)) return;
+                    turn = {
+                      ...turn,
+                      ...(current.status === 'cancelled' ? { status: 'cancelled' as const } : {}),
+                      imageGeneration,
+                    };
                     this.store.put('turns', turn);
                     this.emit({
                       roomId: room.id,

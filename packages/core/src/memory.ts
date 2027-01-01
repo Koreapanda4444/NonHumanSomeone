@@ -196,15 +196,25 @@ export class MemoryService {
           entityId: t.id,
           at: now,
         });
-        const incoming = this.store.get<{ id: string; event: Record<string, unknown> }>(
-          'inbox',
-          t.sourceEventId,
-        );
-        if (incoming)
-          this.store.put('inbox', {
-            ...incoming,
-            event: { ...incoming.event, text: '', attachments: [], conversation: undefined },
-          });
+        for (const key of [t.sourceEventId, 'instagram-webhook:' + t.sourceEventId]) {
+          const incoming = this.store.get<{ id: string; event: Record<string, unknown> }>(
+            'inbox',
+            key,
+          );
+          if (incoming)
+            this.store.put('inbox', {
+              ...incoming,
+              remoteAttachments: undefined,
+              commandResult: undefined,
+              event: {
+                ...incoming.event,
+                text: '',
+                attachments: [],
+                attachmentIssues: undefined,
+                conversation: undefined,
+              },
+            });
+        }
       }
     for (const table of ['memories', 'summaries'] as const)
       for (const m of this.store.list<Memory>(table))
