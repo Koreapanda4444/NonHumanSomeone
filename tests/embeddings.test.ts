@@ -36,6 +36,8 @@ test('C123 local embeddings stay opt-in, scoped, versioned and discardable with 
       },
     ),
     index = new MemoryIndex(store, provider, { now: () => 100 });
+  store.put('rooms', room);
+  store.put('members', { id: 'member', roomId: room.id, userId: 'u', role: 'owner' });
   store.put('memories', {
     id: 'own',
     ownerId: 'u',

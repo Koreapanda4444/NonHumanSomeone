@@ -1,3 +1,7 @@
+import { permitted } from './policy.js';
+import { isMember, scopeFor } from './scopes.js';
+import { keywordScore } from './search.js';
+import type { Memory } from './memory.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import type { Repository } from './ports.js';
@@ -58,6 +62,74 @@ export class MemoryIndex {
     readonly provider?: EmbeddingPort,
     readonly clock: Clock = systemClock,
   ) {}
+  private valid(context: ReadContext) {
+    const room = this.store.get<import('./ports.js').Room>('rooms', context.room.id);
+    return Boolean(
+      room &&
+      scopeFor(room) === scopeFor(context.room) &&
+      room.segment === context.room.segment &&
+      room.policyVersion === context.room.policyVersion &&
+      isMember(this.store, room.id, context.actorId),
+    );
+  }
+  async search(context: ReadContext, query: string, signal?: AbortSignal, budget = 5000) {
+    if (!this.valid(context) || !permitted(query, context.cap)) return [];
+    const service = new MemoryService(this.store),
+      fallback = () =>
+        this.valid(context)
+          ? service.search({ ...context, now: this.clock.now() }, query, budget)
+          : [];
+    if (!embeddingConfig(this.store).enabled || !this.provider) return fallback();
+    const allowed = service.readable(context),
+      vectors = allowed.map((memory) => ({ memory, index: this.match(memory.id, memory.text) }));
+    if (!vectors.some((row) => row.index)) return fallback();
+    try {
+      const output = await this.provider.embed([query], signal),
+        queryVector = z.array(z.number().finite()).min(1).parse(output[0]);
+      signal?.throwIfAborted();
+      if (!this.valid(context)) return [];
+      const eligible = new Set(
+          service.readable({ ...context, now: this.clock.now() }).map((m) => m.id),
+        ),
+        norm = Math.hypot(...queryVector);
+      if (norm === 0) return fallback();
+      const ranked = vectors
+        .filter((row) => eligible.has(row.memory.id))
+        .map(({ memory, index }) => {
+          const lexical = keywordScore(memory, query),
+            semantic =
+              index && index.vector.length === queryVector.length
+                ? index.vector.reduce((sum, value, i) => sum + value * queryVector[i]!, 0) /
+                  (norm * Math.hypot(...index.vector))
+                : 0;
+          return {
+            memory,
+            lexical,
+            semantic,
+            score:
+              (lexical / (lexical + 5)) * 0.55 +
+              Math.max(0, semantic) * 0.35 +
+              ((memory.importance ?? 50) / 100) * 0.04 +
+              ((memory.confidence ?? 75) / 100) * 0.03 +
+              0.03 / (1 + Math.max(0, context.now - memory.createdAt) / 2592000000),
+          };
+        })
+        .filter((row) => row.lexical > 0 || row.semantic >= 0.72)
+        .sort((a, b) => b.score - a.score || b.memory.createdAt - a.memory.createdAt);
+      let remaining = budget;
+      const selected: Memory[] = [];
+      for (const row of ranked) {
+        if (selected.length === 6) break;
+        if (row.memory.text.length > remaining) continue;
+        remaining -= row.memory.text.length;
+        selected.push(row.memory);
+      }
+      return selected;
+    } catch {
+      if (signal?.aborted) throw signal.reason;
+      return fallback();
+    }
+  }
   status(context: ReadContext) {
     const memories = new MemoryService(this.store).readable(context);
     return {
@@ -82,7 +154,7 @@ export class MemoryIndex {
   async reindex(context: ReadContext, signal?: AbortSignal, offset = 0, limit = 100) {
     z.number().int().min(0).parse(offset);
     z.number().int().min(1).max(100).parse(limit);
-    if (!embeddingConfig(this.store).enabled || !this.provider)
+    if (!this.valid(context) || !embeddingConfig(this.store).enabled || !this.provider)
       return { indexed: 0, nextOffset: null, reason: 'disabled_or_unavailable' };
     const service = new MemoryService(this.store),
       eligible = service.readable(context),

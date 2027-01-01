@@ -60,6 +60,11 @@ export function terms(text: string) {
     if (group.some((t) => compact.includes(t))) result.add('@' + group[0]);
   return result;
 }
+export function keywordScore(memory: Memory, query: string) {
+  const q = terms(query),
+    t = terms(memory.text + ' ' + memory.keywords.join(' '));
+  return [...q].reduce((sum, x) => sum + (t.has(x) ? (x.startsWith('@') ? 5 : 2) : 0), 0);
+}
 export function searchMemories(
   memories: Memory[],
   query: string,

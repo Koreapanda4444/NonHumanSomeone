@@ -1,3 +1,4 @@
+import { MemoryIndex } from './embeddings.js';
 import { participantsReference } from './participants.js';
 import { InteractionHistory } from './interaction-history.js';
 import { ConversationPreferences } from './conversation-preferences.js';
@@ -742,7 +743,11 @@ export class Engine {
             user.id,
             extraction.maxCandidates,
           );
-        const memories = new MemoryService(this.store).search(
+        const memories = await new MemoryIndex(
+          this.store,
+          this.options.embeddings?.(),
+          this.clock,
+        ).search(
           {
             actorId: actorFor(this.store, e),
             room,
