@@ -20,7 +20,17 @@ test('C179 identical continuous multi-human dialogue across five modes measures 
       0,
     );
     assert.equal(row.sends, row.modelCalls);
-    for (const observation of row.observations)
+    for (const observation of row.observations) {
+      assert.ok(observation.reason, 'Actual participation reason must be recorded');
+      assert.ok(observation.intent);
+      if (observation.sends) {
+        assert.equal(observation.decisionRecorded, true);
+        assert.equal(observation.generationRecorded, true);
+        assert.notEqual(observation.reason, 'adapter_filtered');
+      }
+      if (observation.id === 'name' && row.mode === 'ALWAYS')
+        assert.equal(observation.reason, 'mode_always');
       assert.ok(Number.isFinite(observation.elapsedMs) && observation.elapsedMs >= 0);
+    }
   }
 });

@@ -1,3 +1,5 @@
+import { ParticipationDiagnostics } from '../packages/core/src/participation-diagnostics.js';
+import { utteranceIntent } from '../packages/core/src/utterance-intent.js';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
@@ -122,11 +124,15 @@ export async function evaluateParticipation() {
         now += item.gap ?? 2000;
         const input = { ...base, ...item.patch, id: item.id };
         const event = discordEvent(input, now);
-        if (item.id === 'name' && directedToBot(event)) nameDirectCalls++;
         const before = sends,
           beforeCalls = calls,
           start = performance.now();
-        const turn = await adapter.handle(input);
+        await adapter.handle(input);
+        const decision = new ParticipationDiagnostics(store)
+          .recent(now, room.id)
+          .find((d) => d.at === now);
+        if (item.id === 'name' && (directedToBot(event) || decision?.reasonCode === 'direct'))
+          nameDirectCalls++;
         const elapsedMs = performance.now() - start;
         const delta = sends - before;
         if (item.duplicate) {
@@ -145,7 +151,12 @@ export async function evaluateParticipation() {
           sends: delta,
           modelCalls: calls - beforeCalls,
           elapsedMs,
-          reason: turn && typeof turn !== 'string' ? turn.reasonCode : undefined,
+          intent: utteranceIntent(event.text),
+          reason: decision?.reasonCode ?? 'adapter_filtered',
+          decisionRecorded: Boolean(decision),
+          behavior: decision?.behavior ?? 'FILTERED',
+          generationRecorded: decision?.generationCalled ?? false,
+          classificationRecorded: decision?.classificationCalled ?? false,
         });
         assert.equal(delta, expected, `${mode}/${item.id}`);
         assert.equal(calls - beforeCalls, expected, `${mode}/${item.id} model calls`);
