@@ -191,7 +191,7 @@ export function OperationsOverview() {
           </p>
           <p className="muted">
             조회 시각 {new Date(result.capturedAt).toLocaleString('ko-KR', { timeZone: timezone })}{' '}
-            · unscoped는 미리보기·임시 등 방 추적 정보를 저장하지 않은 호출입니다.
+            · unscoped는 미리보기·임시·삭제된 방 등 현재 방을 연결할 수 없는 호출입니다.
           </p>
           <div className="metric-grid">
             <div>

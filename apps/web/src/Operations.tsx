@@ -13,6 +13,7 @@ interface Status {
   service: string;
   provider: string;
   model: string;
+  modelRouteAvailable?: boolean;
   interruptedRequests: number;
   effectiveRooms?: {
     roomId: string;
@@ -154,6 +155,12 @@ export function OperationsPage() {
         </strong>
         . 인증 정보와 개인 메시지 본문은 표시하지 않아요.
       </p>
+      {status?.modelRouteAvailable === false && (
+        <p role="status">
+          기본 텍스트 모델 경로를 사용할 수 없어요. 아래 모델 설정에서 활성 모델을 다시 선택해
+          주세요. 플랫폼 상태와 백업은 계속 확인할 수 있어요.
+        </p>
+      )}
       <p className="muted">
         재시작으로 중단된 요청: {status?.interruptedRequests ?? 0}건. 생성·발송 중이던 요청은 자동
         재생하지 않아요.

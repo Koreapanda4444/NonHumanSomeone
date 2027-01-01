@@ -1,3 +1,4 @@
+import { runtimeModelStatus } from './runtime-model-status.js';
 import { InstagramDiagnostics } from './instagram-diagnostics.js';
 import { ModelDiagnostics } from './model-diagnostics.js';
 import { Fallbacks } from '../../../packages/core/src/fallbacks.js';
@@ -201,6 +202,7 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
     }),
   );
   app.get('/api/v1/admin/models', owner, (_req, res) => {
+    const current = runtimeModelStatus(engine, store);
     const models = new ModelCatalog(store);
     models.syncText(engine.provider);
     const image = deps.images?.provider;
@@ -253,9 +255,10 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
     res.json({
       models: models.list(),
       current: {
-        provider: engine.provider.name,
-        modelId: engine.provider.modelId ?? null,
-        vision: engine.provider.supportsVision === true,
+        provider: current.provider,
+        modelId: current.modelRouteAvailable ? current.model : null,
+        vision: current.vision,
+        routeAvailable: current.modelRouteAvailable,
       },
     });
   });
@@ -330,8 +333,7 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
         };
       }),
       service: 'NHS Engine',
-      provider: engine.provider.name,
-      model: engine.provider.modelId ?? 'mock',
+      ...runtimeModelStatus(engine, store),
       interruptedRequests: store
         .list<{ id: string; reasonCode?: string }>('inbox')
         .filter((x) => x.reasonCode === 'interrupted_generation').length,
