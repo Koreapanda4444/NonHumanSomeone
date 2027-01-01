@@ -1,3 +1,4 @@
+import { EmotionPanel } from './EmotionPanel.js';
 import { FallbackSettings } from './FallbackSettings.js';
 import { Budgets } from './Budgets.js';
 import { ReactionSettings } from './ReactionSettings.js';
@@ -103,23 +104,6 @@ export function ConnectionsPage({
       setError(errorText(e));
     }
   };
-  const [emotionState, setEmotionState] = useState<{
-    characterId: string;
-    emotions: Record<string, number>;
-  }>();
-  const loadState = () => {
-    if (!room) return;
-    const id = room.id;
-    void api<NonNullable<typeof emotionState>>('/rooms/' + id + '/state')
-      .then((s) => {
-        if (activeRoom.current === id) setEmotionState(s);
-      })
-      .catch((e) => setError(errorText(e)));
-  };
-  useEffect(() => {
-    setEmotionState(undefined);
-    loadState();
-  }, [room?.id, room?.characterId, room?.revision]);
   const [preference, setPreference] = useState(0);
   const activeRoom = useRef(room?.id);
   activeRoom.current = room?.id;
@@ -610,43 +594,7 @@ export function ConnectionsPage({
         </section>
       )}
       {room && (
-        <section className="card">
-          <h2>가상 캐릭터의 일시적 상태</h2>
-          <p>현재 캐릭터·방·대화 구간에만 적용해요. 사용자의 심리 상태를 뜻하지 않아요.</p>
-          <div className="toolbar">
-            {Object.entries(emotionState?.emotions ?? {}).map(([key, value]) => (
-              <span className="tag" key={key}>
-                {
-                  (
-                    {
-                      joy: '기쁨',
-                      sadness: '슬픔',
-                      surprise: '놀람',
-                      embarrassment: '당황',
-                      tension: '긴장',
-                      anticipation: '기대',
-                      irritation: '짜증',
-                      calm: '평온',
-                      fatigue: '피로',
-                      interest: '흥미',
-                    } as Record<string, string>
-                  )[key]
-                }{' '}
-                {value.toFixed(1)}
-              </span>
-            ))}
-          </div>
-          <button onClick={loadState}>상태 새로고침</button>
-          {room.ownerId === user.id && (
-            <button
-              onClick={() =>
-                void change('/rooms/' + room.id + '/state/reset', 'POST', {}).then(loadState)
-              }
-            >
-              현재 구간 상태 초기화
-            </button>
-          )}
-        </section>
+        <EmotionPanel key={room.id + room.characterId + room.revision} room={room} user={user} />
       )}
       <section className="card">
         <h2>예약과 후속 확인</h2>

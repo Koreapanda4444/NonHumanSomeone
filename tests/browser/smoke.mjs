@@ -278,6 +278,37 @@ try {
   await page.getByLabel('기억할 내용').fill('게임 이름은 별숲이야');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('별숲');
+  await page.getByLabel('출처 메시지').selectOption({ index: 1 });
+  await page.getByLabel('기억할 내용').fill('게임 이름은 별숲이야');
+  await page.getByLabel('내가 확인한 사실로 저장').uncheck();
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.locator('.memory-card')).toHaveCount(2);
+  await page.getByLabel('기억 상태', { exact: true }).selectOption('candidate');
+  await expect(page.locator('.memory-card')).toHaveCount(1);
+  await page.locator('.memory-card').getByRole('checkbox').first().check();
+  await page.getByRole('button', { name: '선택 후보 승인', exact: true }).click();
+  await expect(page.locator('.memory-card')).toHaveCount(0);
+  await page.getByLabel('기억 상태', { exact: true }).selectOption('all');
+  await expect(page.locator('.memory-card')).toHaveCount(2);
+  const mergeVisibleMemories = async () => {
+    for (const card of await page.locator('.memory-card').all())
+      await card.getByRole('checkbox').first().check();
+    await page.getByRole('button', { name: '선택 기억 병합', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: '기억 병합', exact: true })
+      .getByRole('button', { name: '병합 저장', exact: true })
+      .click();
+    await expect(page.locator('.memory-card')).toHaveCount(1);
+  };
+  await mergeVisibleMemories();
+  await page.getByRole('button', { name: '병합 되돌리기', exact: true }).click();
+  await expect(page.locator('.memory-card')).toHaveCount(2);
+  await mergeVisibleMemories();
+  await page.getByText('기간과 중요도 설정', { exact: true }).click();
+  await page.getByLabel('기억 중요도', { exact: true }).fill('70');
+  await page.getByRole('button', { name: '기간·중요도 저장', exact: true }).click();
+  await expect(page.locator('.memory-card')).toContainText('중요도 70');
+
   await page.getByRole('button', { name: '정정', exact: true }).click();
   await page.getByLabel('정정할 내용').fill('게임 이름은 새별숲이야');
   await page.getByRole('button', { name: '정정 저장', exact: true }).click();

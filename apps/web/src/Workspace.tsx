@@ -355,7 +355,7 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
         ) : view === 'connections' ? (
           <ConnectionsPage user={user} room={room} onChange={refresh} onLogout={onLogout} />
         ) : view === 'memories' ? (
-          <MemoriesPage room={room} user={user} />
+          <MemoriesPage key={room?.id ?? 'none'} room={room} user={user} />
         ) : view === 'characters' ? (
           <CharactersPage user={user} room={room} onAssigned={refresh} />
         ) : (

@@ -277,6 +277,8 @@ export class MemoryService {
       createdAt: context.now,
       status: 'approved',
       sourceIds: ['correction:' + randomUUID()],
+      mergedFrom: undefined,
+      mergedInto: undefined,
       kind: 'fact',
       memoryType: 'correction',
       validFrom: context.now,
@@ -341,6 +343,8 @@ export class MemoryService {
           id: randomUUID(),
           text,
           sourceIds: [sourceId],
+          mergedFrom: undefined,
+          mergedInto: undefined,
           createdAt: context.now,
           validFrom: at,
           validUntil: undefined,
@@ -478,6 +482,7 @@ export class MemoryService {
     if (
       merged.scopeId !== scopeFor(context.room) ||
       !merged.mergedFrom ||
+      Boolean(merged.replacedBy) ||
       !['approved', 'candidate'].includes(merged.status)
     )
       throw Error('Invalid merge reversal');
