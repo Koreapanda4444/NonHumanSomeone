@@ -34,6 +34,7 @@ interface Identity {
   id: string;
   platform: string;
   externalId: string;
+  accountId: string;
   active: boolean;
 }
 interface Grant {
@@ -562,7 +563,8 @@ export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
                       }).then(() => share(m.id));
                     }}
                   />
-                  {i.platform} · {i.platform === 'web' ? '현재 웹 계정' : i.externalId}
+                  선택한 기억 → {i.platform} 개인 DM · 사용자 {i.externalId} · 수신 계정{' '}
+                  {i.accountId}
                 </label>
               ))}
               <button onClick={() => setSharing(undefined)}>닫기</button>

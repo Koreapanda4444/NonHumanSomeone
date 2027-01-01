@@ -66,6 +66,8 @@ export class Links {
   }
   confirm(userId: string, id: string, now: number) {
     const l = this.owned(userId, id);
+    if (l.status === 'active' && this.store.get<Identity>('identities', l.identityId!)?.active)
+      return l;
     if (l.status !== 'verified' || l.expiresAt <= now) throw Error('Verify in DM first');
     return this.store.transaction(() => {
       const existing = this.store.get<Identity>('identities', l.identityId!);
@@ -80,6 +82,14 @@ export class Links {
       };
       this.store.put('identities', identity);
       this.reassign(identity.id, userId, identity);
+      for (const previous of this.store.list<Link>('links'))
+        if (
+          previous.id !== l.id &&
+          previous.userId === userId &&
+          previous.identityId === identity.id &&
+          previous.status === 'active'
+        )
+          this.store.put('links', { ...previous, status: 'revoked' });
       const next = { ...l, status: 'active' as const };
       this.store.put('links', next);
       permissionChange(this.store);
@@ -113,6 +123,7 @@ export class Links {
       if (
         r.platform === identity.platform &&
         r.accountId === identity.accountId &&
+        r.externalUserId === identity.externalId &&
         r.kind === 'personal' &&
         r.ownerId === from
       ) {
@@ -124,6 +135,7 @@ export class Links {
   }
   unlink(userId: string, id: string) {
     const l = this.owned(userId, id);
+    if (l.status === 'revoked') return;
     this.store.transaction(() => {
       this.store.put('links', { ...l, status: 'revoked' });
       if (l.identityId) {
@@ -141,9 +153,15 @@ export class Links {
   }
   grant(userId: string, memoryId: string, identityId: string, active = true) {
     const m = this.store.get<Memory>('memories', memoryId),
-      i = this.store.get<Identity>('identities', identityId);
-    if (!m || m.ownerId !== userId || m.status !== 'approved' || !i?.active || i.userId !== userId)
-      throw Error('Owned memory and active identity required');
+      i = this.store.get<Identity>('identities', identityId),
+      old = this.store.get<MemoryGrant>('grants', JSON.stringify([memoryId, identityId]));
+    if (
+      active
+        ? !m || m.ownerId !== userId || m.status !== 'approved' || !i?.active || i.userId !== userId
+        : !((m?.ownerId === userId || old?.ownerId === userId) && i?.userId === userId)
+    )
+      throw Error('Owned memory and identity required');
+    if (old?.active === active) return old;
     const g: MemoryGrant = {
       id: JSON.stringify([memoryId, identityId]),
       memoryId,

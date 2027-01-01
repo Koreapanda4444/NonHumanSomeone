@@ -14,31 +14,35 @@ export async function bootBrowser(options = {}) {
     base = 'http://127.0.0.1:' + port;
   let child;
   const launch = () => {
-    child = spawn(process.execPath, ['dist/apps/server/src/main.js'], {
-      env: {
-        ...process.env,
-        HOST: '127.0.0.1',
-        PORT: String(port),
-        DATA_DIR: data,
-        WEB_ORIGIN: base,
-        TEXT_PROVIDER: 'mock',
-        DAILY_CALLS: '100000',
-        DISCORD_ENABLED: 'false',
-        INSTAGRAM_ENABLED: 'false',
-        IMAGE_PROVIDER: 'disabled',
-        IMAGE_ENABLED: 'false',
-        VOICE_ENABLED: 'false',
-        STT_API_KEY: '',
-        TTS_API_KEY: '',
-        DISCORD_BOT_TOKEN: '',
-        META_ACCESS_TOKEN: '',
-        META_APP_SECRET: '',
-        META_VERIFY_TOKEN: '',
-        INSTAGRAM_ACCOUNT_ID: '',
-        META_GRAPH_VERSION: '',
+    child = spawn(
+      process.execPath,
+      options.entry ? ['--import', 'tsx', options.entry] : ['dist/apps/server/src/main.js'],
+      {
+        env: {
+          ...process.env,
+          HOST: '127.0.0.1',
+          PORT: String(port),
+          DATA_DIR: data,
+          WEB_ORIGIN: base,
+          TEXT_PROVIDER: 'mock',
+          DAILY_CALLS: '100000',
+          DISCORD_ENABLED: 'false',
+          INSTAGRAM_ENABLED: 'false',
+          IMAGE_PROVIDER: 'disabled',
+          IMAGE_ENABLED: 'false',
+          VOICE_ENABLED: 'false',
+          STT_API_KEY: '',
+          TTS_API_KEY: '',
+          DISCORD_BOT_TOKEN: '',
+          META_ACCESS_TOKEN: '',
+          META_APP_SECRET: '',
+          META_VERIFY_TOKEN: '',
+          INSTAGRAM_ACCOUNT_ID: '',
+          META_GRAPH_VERSION: '',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    );
   };
   let output = '',
     browser;

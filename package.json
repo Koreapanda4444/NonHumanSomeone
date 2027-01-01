@@ -17,7 +17,7 @@
     "lint": "tsc -p tsconfig.check.json && tsc -p apps/web/tsconfig.json --noEmit && node scripts/check.mjs && npm run format:check",
     "test": "node scripts/test.mjs",
     "discord:register": "node --env-file-if-exists=.env dist/scripts/register-discord.js",
-    "test:web": "node tests/browser/smoke.mjs && node tests/browser/faults.mjs && node tests/browser/voice.mjs",
+    "test:web": "node tests/browser/smoke.mjs && node tests/browser/faults.mjs && node tests/browser/voice.mjs && node tests/browser/accounts.mjs",
     "instagram:check": "node --env-file-if-exists=.env dist/scripts/instagram-check.js",
     "format": "prettier --write \"{apps,packages,characters,scripts,tests}/**/*.{ts,tsx,mjs,css,json,html}\" \"{docs,ops}/**/*.md\" \"*.{json,md}\" \".github/**/*.yml\"",
     "format:check": "prettier --check \"{apps,packages,characters,scripts,tests}/**/*.{ts,tsx,mjs,css,json,html}\" \"{docs,ops}/**/*.md\" \"*.{json,md}\" \".github/**/*.yml\"",

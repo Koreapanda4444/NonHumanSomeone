@@ -1,3 +1,4 @@
+import { AccountLinkCard, type AccountLink } from './AccountLinkCard.js';
 import { ParticipationPanel } from './ParticipationPanel.js';
 import { EmotionPanel } from './EmotionPanel.js';
 import { FallbackSettings } from './FallbackSettings.js';
@@ -12,14 +13,6 @@ import type {
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { api, errorText, type User } from './api.js';
 import { RoomSettings, type Room } from './Workspace.js';
-interface Link {
-  id: string;
-  platform: string;
-  status: string;
-  expiresAt: number;
-  externalId?: string;
-  accountId?: string;
-}
 interface Schedule {
   id: string;
   text: string;
@@ -108,7 +101,7 @@ export function ConnectionsPage({
   const [preference, setPreference] = useState(0);
   const activeRoom = useRef(room?.id);
   activeRoom.current = room?.id;
-  const [links, setLinks] = useState<Link[]>([]),
+  const [links, setLinks] = useState<AccountLink[]>([]),
     [schedules, setSchedules] = useState<Schedule[]>([]),
     [devices, setDevices] = useState<Device[]>([]),
     [code, setCode] = useState(''),
@@ -134,7 +127,7 @@ export function ConnectionsPage({
       .then((p) => setPreference(p.rating))
       .catch(() => {});
     void Promise.all([
-      api<{ links: Link[] }>('/links'),
+      api<{ links: AccountLink[] }>('/links'),
       api<Schedule[]>('/schedules'),
       api<Device[]>('/sessions'),
     ])
@@ -285,38 +278,15 @@ export function ConnectionsPage({
         {links
           .filter((l) => l.status !== 'revoked')
           .map((l) => (
-            <div className="card" key={l.id}>
-              <div className="toolbar">
-                <strong>{l.platform}</strong>
-                <span className="badge">
-                  {{ issued: 'DM 확인 대기', verified: '웹 최종 확인 대기', active: '연결됨' }[
-                    l.status
-                  ] ?? l.status}
-                </span>
-              </div>
-              {l.externalId && (
-                <p>
-                  확인된 계정: {l.externalId} · 수신 계정 {l.accountId}
-                </p>
-              )}
-              {l.status === 'verified' && (
-                <button
-                  className="primary"
-                  onClick={() => {
-                    void change(`/links/${l.id}/confirm`, 'POST', {}).then(() => setCode(''));
-                  }}
-                >
-                  이 계정이 맞아요 · 연결
-                </button>
-              )}
-              <button
-                onClick={() => {
-                  void change(`/links/${l.id}`, 'DELETE').then(() => setCode(''));
-                }}
-              >
-                {l.status === 'active' ? '연결과 공유 해제' : '취소'}
-              </button>
-            </div>
+            <AccountLinkCard
+              key={l.id}
+              link={l}
+              onChange={() => {
+                setCode('');
+                load();
+                onChange();
+              }}
+            />
           ))}
         <p className="muted">
           해제하면 공유 권한과 대기 중인 공유 답변을 중지해요. 이미 외부에 전달된 메시지는 회수되지
