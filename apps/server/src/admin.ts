@@ -1,3 +1,8 @@
+import {
+  ollamaConnection,
+  ollamaConnectionSchema,
+} from '../../../packages/core/src/local-models.js';
+import { OllamaProvider } from '../../../packages/providers/src/ollama.js';
 import { ModelCatalog, modelEntrySchema } from '../../../packages/core/src/models.js';
 import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { embeddingConfigSchema, embeddingConfig } from '../../../packages/core/src/embeddings.js';
@@ -21,6 +26,43 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/models/ollama', owner, (_req, res) => res.json(ollamaConnection(store)));
+  app.post(
+    '/api/v1/admin/models/ollama/status',
+    owner,
+    tracked(deps, async (_req, res) =>
+      res.json(
+        await new OllamaProvider(ollamaConnection(store), deps.providerTransport).status(
+          deps.signal,
+        ),
+      ),
+    ),
+  );
+  app.put(
+    '/api/v1/admin/models/ollama',
+    owner,
+    tracked(deps, async (req, res) => {
+      const value = ollamaConnectionSchema.parse(req.body),
+        provider = new OllamaProvider(value, deps.providerTransport);
+      const models = await provider.models(deps.signal);
+      if (!models.some((m) => m.name === value.model))
+        throw new ApiError(
+          400,
+          'Select an installed local model; automatic downloads are disabled',
+        );
+      store.put('settings', { id: 'ollama-connection', value });
+      new ModelCatalog(store).put({
+        id: 'ollama-selected',
+        provider: 'ollama',
+        modelId: value.model,
+        family: 'text',
+        tasks: ['text', 'classification', 'summary', 'extraction'],
+        vision: value.vision,
+      });
+      permissionChange(store);
+      res.json(value);
+    }),
+  );
   app.get('/api/v1/admin/models', owner, (_req, res) => {
     const models = new ModelCatalog(store);
     models.syncText(engine.provider);

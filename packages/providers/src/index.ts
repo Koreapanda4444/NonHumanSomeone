@@ -1,3 +1,6 @@
+import { OllamaProvider } from './ollama.js';
+import { ollamaConnection, ollamaConnectionSchema } from '../../core/src/local-models.js';
+import type { Repository } from '../../core/src/ports.js';
 import type { TextProvider } from '../../core/src/types.js';
 import { MockProvider } from './mock.js';
 import { OpenAIProvider } from './openai.js';
@@ -6,14 +9,26 @@ import { OpenRouterProvider } from './openrouter.js';
 import type { Fetch } from './http.js';
 export function createProvider(
   config: {
-    provider: 'mock' | 'openai' | 'gemini' | 'openrouter';
+    provider: 'mock' | 'openai' | 'gemini' | 'openrouter' | 'ollama';
+    ollamaEndpoint?: string;
     apiKey?: string;
     model: string;
     vision?: boolean;
   },
   transport?: Fetch,
+  store?: Repository,
 ): TextProvider {
   if (config.provider === 'mock') return new MockProvider();
+  if (config.provider === 'ollama')
+    return new OllamaProvider(
+      ollamaConnectionSchema.parse({
+        endpoint: config.ollamaEndpoint,
+        model: config.model,
+        vision: config.vision ?? false,
+      }),
+      transport,
+      store ? () => ollamaConnection(store) : undefined,
+    );
   if (!config.apiKey) throw Error('Provider key missing');
   switch (config.provider) {
     case 'openai':

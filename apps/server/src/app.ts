@@ -33,6 +33,7 @@ export const owner = (req: Request, _res: Response, next: NextFunction) =>
   req.user?.role === 'owner' ? next() : next(new ApiError(403, 'Owner required'));
 export interface AppDependencies {
   signal?: AbortSignal;
+  providerTransport?: import('../../../packages/providers/src/http.js').Fetch;
   track?: <T>(job: Promise<T>) => Promise<T>;
   store: Repository;
   engine: Engine;

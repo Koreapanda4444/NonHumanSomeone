@@ -1,3 +1,4 @@
+import { ollamaConnectionSchema } from '../../../packages/core/src/local-models.js';
 import { ModelCatalog } from '../../../packages/core/src/models.js';
 import { configuredEmbedding } from './embedding-runtime.js';
 import { acquireDataLock } from './data-lock.js';
@@ -57,9 +58,18 @@ export async function start() {
       },
     ])
       if (!store.get('settings', value.id)) store.put('settings', value);
+    if (!store.get('settings', 'ollama-connection'))
+      store.put('settings', {
+        id: 'ollama-connection',
+        value: ollamaConnectionSchema.parse({
+          endpoint: config.OLLAMA_ENDPOINT,
+          model: process.env.OLLAMA_MODEL || undefined,
+          vision: config.provider === 'ollama' ? config.vision : false,
+        }),
+      });
     const engine = new Engine(
       store,
-      new GovernedProvider(createProvider(config), store, config.DAILY_CALLS),
+      new GovernedProvider(createProvider(config, undefined, store), store, config.DAILY_CALLS),
       undefined,
       {
         historyLimit: config.HISTORY_LIMIT,

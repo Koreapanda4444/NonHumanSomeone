@@ -1,11 +1,13 @@
+import { localEndpointSchema } from '../../../packages/core/src/local-models.js';
 import { z } from 'zod';
 const positive = z.coerce.number().int().positive();
 const schema = z.object({
   PORT: positive.max(65535).default(3000),
   HOST: z.string().default('127.0.0.1'),
   DATA_DIR: z.string().default('.data'),
-  TEXT_PROVIDER: z.enum(['mock', 'openai', 'gemini', 'openrouter']).default('mock'),
+  TEXT_PROVIDER: z.enum(['mock', 'openai', 'gemini', 'openrouter', 'ollama']).default('mock'),
   TEXT_VISION: z.enum(['true', 'false']).default('false'),
+  OLLAMA_ENDPOINT: localEndpointSchema.default('http://127.0.0.1:11434'),
   DAILY_CALLS: positive.default(100),
   MAX_TOKENS: positive.max(16384).default(700),
   HISTORY_LIMIT: z.coerce.number().int().min(0).max(100).default(20),
@@ -21,9 +23,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     return v && !/^(replace|your-|missing|placeholder)/i.test(v) ? v : undefined;
   };
   const provider = config.TEXT_PROVIDER;
-  const apiKey = provider === 'mock' ? undefined : key(`${provider.toUpperCase()}_API_KEY`);
+  const apiKey =
+    provider === 'mock' || provider === 'ollama'
+      ? undefined
+      : key(`${provider.toUpperCase()}_API_KEY`);
   const model = provider === 'mock' ? 'mock' : env[`${provider.toUpperCase()}_MODEL`];
-  if (provider !== 'mock' && (!apiKey || !model))
+  if (provider !== 'mock' && ((!apiKey && provider !== 'ollama') || !model))
     throw Error('Selected text provider requires its own API key and model');
   const discord = key('DISCORD_BOT_TOKEN');
   const ig = [
@@ -38,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     ...config,
     provider,
+    ollamaEndpoint: config.OLLAMA_ENDPOINT,
     vision: config.TEXT_VISION === 'true',
     apiKey,
     model: model!,
