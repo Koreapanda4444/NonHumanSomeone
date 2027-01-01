@@ -1,3 +1,4 @@
+import { replyTargets } from '../../../packages/core/src/reply-context.js';
 import { historyPage, searchMessages } from '../../../packages/core/src/message-history.js';
 import { CharacterCatalog } from '../../../packages/core/src/characters.js';
 import { ceiling } from '../../../packages/core/src/policy.js';
@@ -151,12 +152,21 @@ export function registerRooms(app: Express, deps: AppDependencies) {
   app.get('/api/v1/rooms/:id/messages', (req, res) => {
     const r = roomAccess(deps, req);
     const readable = readableTurns(req, r),
+      replyIds = new Set(
+        replyTargets(store, engine.turns(r.id), {
+          actorId: req.user!.id,
+          room: r,
+          now: now(),
+          cap: messageCap(req, r),
+        }).map((t) => t.id),
+      ),
       quotes = new Map(
         readable.filter((t) => t.role === 'user' || t.status === 'sent').map((t) => [t.id, t]),
       );
     res.json(
       historyPage(readable, req.query, now(), 17).map((t) => ({
         ...t,
+        replyAvailable: replyIds.has(t.id),
         requestOwnerId:
           t.role === 'assistant'
             ? (engine.findTurn(t.sourceEventId + ':user')?.actorId ??
@@ -206,8 +216,16 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     input: z.infer<typeof messageSchema>,
     regeneratedFrom?: string,
   ) {
-    if (input.replyTo && !engine.turns(room.id).some((t) => t.id === input.replyTo))
-      throw new ApiError(400, 'Reply target not in room');
+    if (
+      input.replyTo &&
+      !replyTargets(store, engine.turns(room.id), {
+        actorId: req.user!.id,
+        room,
+        now: now(),
+        cap: messageCap(req, room),
+      }).some((t) => t.id === input.replyTo)
+    )
+      throw new ApiError(400, 'Reply target is no longer available in the current conversation');
     const attachments = (input.attachments ?? []).map((a) => {
       const media = deps.media?.metadata(req.user!.id, a.id);
       if (!media || media.roomId !== room.id)

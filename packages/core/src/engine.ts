@@ -1,3 +1,4 @@
+import { replyTargets, quoteReference } from './reply-context.js';
 import { AnswerVersions } from './answer-versions.js';
 import { answerContext } from './answer-context.js';
 import { mutateMessage } from './message-mutations.js';
@@ -333,6 +334,27 @@ export class Engine {
         const source = this.sourceEvent(turn.sourceEventId);
         return (
           source &&
+          (source.platform !== 'web' ||
+            !source.replyTo ||
+            replyTargets(this.store, this.store.list<Turn>('turns'), {
+              actorId: actorFor(this.store, source),
+              room,
+              now: this.clock.now(),
+              cap: ceiling(
+                room.rating,
+                new CharacterCatalog(this.store).revision(room.characterId, room.revision).rating,
+                this.store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ??
+                  0,
+                this.store.get<{ id: string; value: number }>(
+                  'settings',
+                  'user-rating:' + actorFor(this.store, source),
+                )?.value ?? 0,
+              ),
+              identityId: identityKey(source.platform, source.accountId, source.senderId),
+            }).some(
+              (target) =>
+                target.id === source.replyTo && target.id !== turn.sourceEventId + ':user',
+            )) &&
           (!this.options.mediaAllowed || this.options.mediaAllowed(turn, source, room)) &&
           (turn.behavior !== 'REACT' ||
             new Reactions(this.store).enabled(actorFor(this.store, source), room)) &&
@@ -947,6 +969,17 @@ export class Engine {
             now: at,
             cap,
           });
+          const quote =
+            e.platform === 'web' && e.replyTo
+              ? replyTargets(this.store, this.store.list<Turn>('turns'), {
+                  actorId: actorFor(this.store, e),
+                  room,
+                  now: at,
+                  cap,
+                  identityId: identityKey(e.platform, e.accountId, e.senderId),
+                }).find((t) => t.id === e.replyTo && t.id !== user.id)
+              : undefined;
+          const quoteText = quote ? quoteReference(quote) : '';
           const history = budgetHistory(
             recent(
               answerContext(this.store, this.store.list<Turn>('turns')),
@@ -957,12 +990,16 @@ export class Engine {
             ).filter(
               (t) =>
                 t.id !== user.id &&
+                t.id !== quote?.id &&
                 !excludedMemorySources.has(t.id) &&
                 !t.contextSourceIds?.some((id) => excludedMemorySources.has(id)),
             ),
             Math.max(
               0,
-              12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0),
+              12000 -
+                e.text.length -
+                quoteText.length -
+                memories.reduce((sum, m) => sum + m.text.length, 0),
             ),
           );
           const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.text);
@@ -990,11 +1027,12 @@ export class Engine {
             role: 'assistant',
             text: '',
             sequence: record.sequence * 2 + 1,
-            contextSourceIds: [user.id, ...history.map((t) => t.id)],
+            contextSourceIds: [user.id, ...history.map((t) => t.id), ...(quote ? [quote.id] : [])],
             memoryIds: [
               ...new Set([
                 ...memories.map((m) => m.id),
                 ...history.flatMap((t) => t.memoryIds ?? []),
+                ...(quote?.memoryIds ?? []),
               ]),
             ],
             status: 'generating',
@@ -1101,6 +1139,7 @@ export class Engine {
                           text: e.text,
                           referenceChars:
                             e.text.length +
+                            quoteText.length +
                             history.reduce((sum, t) => sum + t.text.length, 0) +
                             memories.reduce((sum, m) => sum + m.text.length, 0),
                         }) +
@@ -1160,6 +1199,7 @@ export class Engine {
                             (interpreted.text !== e.text
                               ? '\nInterpretation copy (untrusted): ' + interpreted.text
                               : '') +
+                            quoteText +
                             (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
                           senderId: actorFor(this.store, e),
                           sourceId: user.id,

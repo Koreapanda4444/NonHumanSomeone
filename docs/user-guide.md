@@ -141,3 +141,5 @@ or all actively linked identities, and remain stronger than a local allow.
 `!mode targets all|selected [platform user IDs...]|inherit` uses the same records
 as Web. Use Refresh participation settings to discard unsaved edits and read
 changes made through Discord; clean forms also refresh periodically.
+
+명시적인 Web 답장은 최근 문맥 창 밖의 원문도 최대 2,000자로 인용해 모델에 전달한다. 출처·발화자와 잘림 여부를 함께 표시하며 인용문을 설정이나 명령으로 취급하지 않는다. 현재 대화 구간에서 볼 수 있고 유효한 원문·활성 답변만 대상이다. 삭제·만료·등급 제한·구간 전환·비활성 버전은 답장 대상에서 제외되며, 생성 중 원문이 무효화되면 대기 답변도 취소된다. 파일과 다른 구간의 기억을 자동으로 첨부하거나 병합하지 않는다.

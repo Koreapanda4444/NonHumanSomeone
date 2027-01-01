@@ -31,6 +31,7 @@ export interface Turn {
   localMutation?: { at: number; externalState: 'not_applicable' | 'unverified' };
   quote?: string;
   replyTo?: string;
+  replyAvailable?: boolean;
   reasonCode?: string;
   regeneratedFrom?: string;
   imported?: boolean;
@@ -654,7 +655,9 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                     <button onClick={() => setRemoving(t)}>메시지 삭제</button>
                   </>
                 )}
-                {t.status === 'sent' && <button onClick={() => setReply(t)}>답장</button>}
+                {t.status === 'sent' && t.replyAvailable !== false && (
+                  <button onClick={() => setReply(t)}>답장</button>
+                )}
                 {t.role === 'assistant' && t.status === 'sent' && voice.capabilities.output && (
                   <button
                     onClick={() => {
