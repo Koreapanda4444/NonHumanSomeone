@@ -57,7 +57,13 @@ export class InstagramAdapter {
       );
       const result = await this.engine.outbox.dispatch(
         id,
-        () => client.sendImage(event.senderId, url, event.occurredAt, this.engine.clock.now()),
+        () =>
+          client.sendImage(
+            event.senderId,
+            url,
+            this.webhook.lastInboundAt(event),
+            this.engine.clock.now(),
+          ),
         () => this.webhook.enabled() && this.engine.deliveryAllowed(turn),
       );
       if (result.status !== 'sent')
@@ -94,7 +100,13 @@ export class InstagramAdapter {
       );
       const result = await this.engine.outbox.dispatch(
         id,
-        () => client.sendText(event.senderId, part, event.occurredAt, this.engine.clock.now()),
+        () =>
+          client.sendText(
+            event.senderId,
+            part,
+            this.webhook.lastInboundAt(event),
+            this.engine.clock.now(),
+          ),
         () => this.webhook.enabled() && (!turn || this.engine.deliveryAllowed(turn)),
       );
       if (result.status !== 'sent') throw Error('Instagram part unconfirmed');
@@ -135,38 +147,51 @@ export class InstagramAdapter {
     if (this.busy || !this.webhook.enabled() || this.engine.isStopping) return;
     this.busy = true;
     try {
+      const groups = new Map<string, InstagramReceipt[]>();
       for (const receipt of this.webhook.pending()) {
-        if (!this.webhook.enabled() || this.engine.isStopping) break;
-        this.engine.store.put('inbox', { ...receipt, status: 'processing' });
-        if (this.engine.clock.now() - receipt.event.occurredAt >= 86400000) {
-          this.engine.store.put('inbox', {
-            ...receipt,
-            status: 'failed',
-            reasonCode: 'response_window_expired',
-          });
-          continue;
-        }
-        try {
-          if (receipt.commandResult) await this.send(receipt.event, receipt.commandResult);
-          else await this.handle(receipt.event, receipt.remoteAttachments);
-          const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
-          if (current)
-            this.engine.store.put('inbox', {
-              ...current,
-              remoteAttachments: undefined,
-              status: 'done',
-            });
-        } catch {
-          const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
-          if (current)
-            this.engine.store.put('inbox', {
-              ...current,
-              status: 'failed',
-              remoteAttachments: undefined,
-              reasonCode: 'processing_failed',
-            });
-        }
+        const key = JSON.stringify([receipt.event.accountId, receipt.event.roomId]);
+        const group = groups.get(key) ?? [];
+        group.push(receipt);
+        groups.set(key, group);
       }
+      await Promise.all(
+        [...groups.values()].map(async (receipts) => {
+          for (const candidate of receipts) {
+            const receipt = this.engine.store.get<InstagramReceipt>('inbox', candidate.id);
+            if (!receipt || receipt.status !== 'received') continue;
+            if (!this.webhook.enabled() || this.engine.isStopping) break;
+            this.engine.store.put('inbox', { ...receipt, status: 'processing' });
+            if (this.engine.clock.now() - this.webhook.lastInboundAt(receipt.event) >= 86400000) {
+              this.engine.store.put('inbox', {
+                ...receipt,
+                status: 'failed',
+                reasonCode: 'response_window_expired',
+              });
+              continue;
+            }
+            try {
+              if (receipt.commandResult) await this.send(receipt.event, receipt.commandResult);
+              else await this.handle(receipt.event, receipt.remoteAttachments);
+              const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
+              if (current)
+                this.engine.store.put('inbox', {
+                  ...current,
+                  remoteAttachments: undefined,
+                  status: 'done',
+                });
+            } catch {
+              const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
+              if (current)
+                this.engine.store.put('inbox', {
+                  ...current,
+                  status: 'failed',
+                  remoteAttachments: undefined,
+                  reasonCode: 'processing_failed',
+                });
+            }
+          }
+        }),
+      );
     } finally {
       this.busy = false;
     }

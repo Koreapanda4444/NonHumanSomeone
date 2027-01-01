@@ -8,7 +8,11 @@ const id = z.string().min(1).max(200);
 const message = z.object({
   sender: z.object({ id }),
   recipient: z.object({ id }),
-  timestamp: z.number().finite().nonnegative(),
+  timestamp: z
+    .union([z.number(), z.string().regex(/^\d+$/).transform(Number)])
+    .pipe(z.number().int().nonnegative().safe()),
+  is_self: z.boolean().optional(),
+  read: z.object({ mid: id }).optional(),
   message: z
     .object({
       mid: id,
@@ -48,6 +52,7 @@ export interface InstagramReceipt {
   event: IncomingEvent;
   status: 'received' | 'processing' | 'done' | 'failed';
   receivedAt: number;
+  lateArrival?: boolean;
   commandResult?: string;
   remoteAttachments?: RemoteAttachment[];
 }
@@ -83,10 +88,34 @@ export class InstagramWebhook {
         const events = [
           ...(entry.messaging ?? []),
           ...(entry.changes ?? [])
-            .filter((c) => c.field === 'messages')
+            .filter((c) => ['messages', 'messaging_seen'].includes(c.field))
             .map((c) => message.parse(c.value)),
         ];
         for (const event of events) {
+          if (event.is_self || event.sender.id === entry.id) continue;
+          if (event.read) {
+            if (event.recipient.id !== entry.id || event.timestamp > this.now() + 300000)
+              throw Error('Invalid seen event destination');
+            const key =
+              'instagram-seen:' +
+              createHash('sha256')
+                .update(
+                  JSON.stringify([entry.id, event.sender.id, event.read.mid, event.timestamp]),
+                )
+                .digest('hex');
+            if (!this.store.get('audit', key))
+              this.store.put('audit', {
+                id: key,
+                platform: 'instagram',
+                accountId: entry.id,
+                senderId: event.sender.id,
+                kind: 'seen',
+                messageId: event.read.mid,
+                at: event.timestamp,
+                receivedAt: this.now(),
+              });
+            continue;
+          }
           if (
             !event.message ||
             (!event.message.text && !event.message.attachments?.length) ||
@@ -108,8 +137,18 @@ export class InstagramWebhook {
             text: event.message.text || '첨부파일을 함께 확인해줘.',
             direct: true,
           });
+          const stateId = 'instagram-thread:' + JSON.stringify([entry.id, event.sender.id]);
+          const previous = this.store.get<{ id: string; lastInboundAt: number }>(
+            'settings',
+            stateId,
+          );
+          const lateArrival = Boolean(previous && event.timestamp < previous.lastInboundAt);
           const key = 'instagram-webhook:' + eventKey(normalized);
           if (this.store.get('inbox', key)) continue;
+          this.store.put('settings', {
+            id: stateId,
+            lastInboundAt: Math.max(previous?.lastInboundAt ?? 0, event.timestamp),
+          });
           let commandResult: string | undefined;
           const link = normalized.text.trim().match(/^!link\s+(\S+)$/i);
           if (link) {
@@ -128,6 +167,7 @@ export class InstagramWebhook {
             event: normalized,
             status: 'received',
             receivedAt: this.now(),
+            ...(lateArrival ? { lateArrival: true } : {}),
             ...(event.message.attachments?.length
               ? {
                   remoteAttachments: event.message.attachments.map((a, i) =>
@@ -148,9 +188,22 @@ export class InstagramWebhook {
     });
     return received;
   }
+  lastInboundAt(event: IncomingEvent) {
+    const record = this.store.get<{ id: string; lastInboundAt: number }>(
+      'settings',
+      'instagram-thread:' + JSON.stringify([event.accountId, event.senderId]),
+    );
+    return Math.min(this.now(), Math.max(event.occurredAt, record?.lastInboundAt ?? 0));
+  }
   pending() {
     return this.store
       .list<InstagramReceipt>('inbox')
-      .filter((x) => x.id.startsWith('instagram-webhook:') && x.status === 'received');
+      .filter((x) => x.id.startsWith('instagram-webhook:') && x.status === 'received')
+      .sort(
+        (a, b) =>
+          a.event.occurredAt - b.event.occurredAt ||
+          a.receivedAt - b.receivedAt ||
+          a.id.localeCompare(b.id),
+      );
   }
 }
