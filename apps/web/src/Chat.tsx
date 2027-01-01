@@ -20,6 +20,7 @@ export interface Turn {
   imported?: boolean;
   timestampPrecision?: 'record';
   actorId?: string;
+  modelRoute?: { provider: string; model: string; fallback: boolean; attempts: number };
   imageGeneration?: {
     status:
       'awaiting_confirmation' | 'queued' | 'generating' | 'succeeded' | 'cancelled' | 'failed';
@@ -304,6 +305,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                 </a>
               </div>
             ))}
+            {t.modelRoute?.fallback && (
+              <p className="muted">
+                동의한 대체 공급자 {t.modelRoute.provider} · {t.modelRoute.model} 사용
+              </p>
+            )}
             {t.imageGeneration && (
               <p role="status">
                 이미지:{' '}

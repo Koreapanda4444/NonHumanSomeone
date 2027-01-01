@@ -78,6 +78,7 @@ export interface Turn extends Message {
   deliveredPieces?: number;
   stateEventId?: string;
   preferenceRevision?: string;
+  modelRoute?: import('./types.js').ModelOutput['routing'];
   reactionKind?: 'emoji' | 'gif' | 'sticker';
 }
 export class Engine {
@@ -1040,6 +1041,8 @@ export class Engine {
                     ),
                     signal: abort.signal,
                   })));
+          const modelRoute = (output as import('./types.js').ModelOutput).routing;
+          if (modelRoute) turn = { ...turn, modelRoute };
           const compressedRefs = (output as import('./types.js').ModelOutput).contextReferences;
           if (compressedRefs)
             turn = {

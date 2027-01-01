@@ -81,12 +81,16 @@ export class ModelRequests {
       );
     });
   }
-  run(input: ModelInput, model: string, work: () => Promise<ModelOutput>): Promise<ModelOutput> {
+  run(
+    input: ModelInput,
+    model: string,
+    work: (allowed: () => boolean) => Promise<ModelOutput>,
+  ): Promise<ModelOutput> {
     const version = this.permissions();
     if (!this.guard(input, version)) return Promise.reject(Error('scope_changed'));
     const requestId = input.context?.requestId;
     if (!requestId)
-      return work().then((value) => {
+      return work(() => this.guard(input, version)).then((value) => {
         if (!this.guard(input, version)) throw Error('scope_changed');
         return value;
       });
@@ -133,7 +137,7 @@ export class ModelRequests {
       };
     put(marker);
     let abortListener: (() => void) | undefined;
-    const operation = Promise.resolve().then(work);
+    const operation = Promise.resolve().then(() => work(() => this.guard(input, version)));
     const raced = input.signal
       ? Promise.race([
           operation,

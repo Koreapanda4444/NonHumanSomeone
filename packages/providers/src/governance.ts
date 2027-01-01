@@ -1,3 +1,4 @@
+import { temporaryProviderFailure } from '../../core/src/fallbacks.js';
 import { UsageLedger, usageObservationSchema, type UsageRecord } from '../../core/src/usage.js';
 import { incompleteKorean } from '../../core/src/sentence-quality.js';
 import type { Repository } from '../../core/src/ports.js';
@@ -31,6 +32,8 @@ export class GovernedProvider implements TextProvider {
     let request = input;
     for (let attempt = 0; attempt < (input.purpose === 'classification' ? 1 : 3); attempt++) {
       input.signal?.throwIfAborted();
+      if (input.attempts && input.attempts.used >= input.attempts.limit)
+        throw new ProviderError('call_limit');
       const at = this.clock.now();
       const start = new Date(at).setUTCHours(0, 0, 0, 0);
       const ledger = new UsageLedger(this.store, () => this.clock.now());
@@ -48,7 +51,7 @@ export class GovernedProvider implements TextProvider {
           model: this.modelId,
           task: input.purpose ?? 'text',
           context: input.context,
-          attempt: attempt + 1,
+          attempt: input.attempts ? input.attempts.used + 1 : attempt + 1,
           reservation: input.budget ?? {
             inputTokens:
               Buffer.byteLength(
@@ -70,6 +73,7 @@ export class GovernedProvider implements TextProvider {
         });
       });
       try {
+        if (input.attempts) input.attempts.used++;
         const result = await this.provider.generate(request);
         ledger.observe(usage.id, result.usage ?? usageObservationSchema.parse({}), result.tokens);
         input.signal?.throwIfAborted();
@@ -101,8 +105,30 @@ export class GovernedProvider implements TextProvider {
           input.signal?.aborted ? 'cancelled' : code,
         );
         input.signal?.throwIfAborted();
+        if (
+          input.attempts &&
+          (input.deliveryStarted?.() ||
+            !!(e && typeof e === 'object' && 'outputStarted' in e && e.outputStarted))
+        )
+          input.attempts.outputStarted = true;
+        if (
+          input.deliveryStarted?.() ||
+          input.attempts?.outputStarted ||
+          !!(e && typeof e === 'object' && 'outputStarted' in e && e.outputStarted)
+        )
+          throw e;
         if (input.purpose === 'classification') throw e;
-        if (!['transient', 'rate_limit'].includes(code) || attempt === 2) throw e;
+        if (
+          input.attempts?.stopOnTransient &&
+          temporaryProviderFailure(e, input.attempts.outputStarted)
+        )
+          throw e;
+        if (
+          !['transient', 'rate_limit'].includes(code) ||
+          attempt === 2 ||
+          (input.attempts && input.attempts.used >= input.attempts.limit)
+        )
+          throw e;
         await this.wait(Math.min(2000, 200 * 2 ** attempt));
       }
     }

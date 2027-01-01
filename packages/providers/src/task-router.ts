@@ -1,3 +1,4 @@
+import { Fallbacks, temporaryProviderFailure } from '../../core/src/fallbacks.js';
 import { prepareContext } from '../../core/src/context-window.js';
 import { ModelRequests } from '../../core/src/model-requests.js';
 import type { TextProvider, ModelInput, ModelOutput, ModelContext } from '../../core/src/types.js';
@@ -63,17 +64,81 @@ export class TaskRouter implements TextProvider {
         totalTokens: entry.contextTokens + prepared.input.maxTokens,
       },
     };
-    return this.requests.run(request, entry.provider + ':' + entry.modelId, async () => {
-      const output = await new GovernedProvider(raw, this.store, this.dailyCalls).generate(request);
-      return {
-        ...output,
-        contextReferences: {
-          summaryIds: prepared.summaryIds,
-          sourceIds: request.context?.sourceIds ?? [],
-        },
-      };
+    const fallbackService = new Fallbacks(this.store),
+      fallback = fallbackService.choose(input.context?.actorId, entry.id, input.purpose ?? 'text');
+    const attempts = {
+      used: 0,
+      limit: input.purpose === 'classification' ? 1 : (fallback?.maxAttempts ?? 3),
+      stopOnTransient: Boolean(fallback),
+      outputStarted: false,
+    };
+    return this.requests.run(request, entry.provider + ':' + entry.modelId, async (allowed) => {
+      try {
+        const output = await new GovernedProvider(raw, this.store, this.dailyCalls).generate({
+          ...request,
+          attempts,
+        });
+        return {
+          ...output,
+          routing: {
+            provider: entry.provider,
+            model: entry.modelId,
+            fallback: false,
+            attempts: attempts.used,
+          },
+          contextReferences: {
+            summaryIds: prepared.summaryIds,
+            sourceIds: request.context?.sourceIds ?? [],
+          },
+        };
+      } catch (error) {
+        const active = fallbackService.choose(
+          input.context?.actorId,
+          entry.id,
+          input.purpose ?? 'text',
+        );
+        if (
+          !fallback ||
+          !active ||
+          active.pair.id !== fallback.pair.id ||
+          !allowed() ||
+          attempts.used >= attempts.limit ||
+          !temporaryProviderFailure(error, attempts.outputStarted || input.deliveryStarted?.())
+        )
+          throw error;
+        const secondary = active.entry,
+          provider = this.factory(secondary);
+        if (input.media?.length && (!secondary.vision || !provider.supportsVision)) throw error;
+        const alternate = prepareContext(this.store, input, secondary, Date.now());
+        if (!this.requests.guard(alternate.input)) throw Error('scope_changed');
+        attempts.stopOnTransient = false;
+        const output = await new GovernedProvider(provider, this.store, this.dailyCalls).generate({
+          ...alternate.input,
+          attempts,
+          budget: {
+            inputTokens: secondary.contextTokens,
+            outputTokens: alternate.input.maxTokens,
+            totalTokens: secondary.contextTokens + alternate.input.maxTokens,
+          },
+        });
+        if (!allowed() || !this.requests.guard(alternate.input)) throw Error('scope_changed');
+        return {
+          ...output,
+          routing: {
+            provider: secondary.provider,
+            model: secondary.modelId,
+            fallback: true,
+            attempts: attempts.used,
+          },
+          contextReferences: {
+            summaryIds: alternate.summaryIds,
+            sourceIds: alternate.input.context?.sourceIds ?? [],
+          },
+        };
+      }
     });
   }
+
   clearRoom(roomId: string) {
     this.requests.clearRoom(roomId);
   }

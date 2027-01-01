@@ -113,6 +113,8 @@ export interface ModelInput {
   context?: ModelContext;
   budget?: import('./budgets.js').UsageReservation;
   allowed?: () => boolean;
+  attempts?: { used: number; limit: number; stopOnTransient?: boolean; outputStarted?: boolean };
+  deliveryStarted?: () => boolean;
   system: string;
   messages: {
     role: 'user' | 'assistant';
@@ -135,6 +137,7 @@ export interface ModelOutput {
   incomplete?: boolean;
   streamed?: boolean;
   usage?: import('./usage.js').UsageObservation;
+  routing?: { provider: string; model: string; fallback: boolean; attempts: number };
   contextReferences?: { summaryIds: string[]; sourceIds: string[] };
 }
 export interface TextProvider {

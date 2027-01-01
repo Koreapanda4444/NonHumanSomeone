@@ -1,3 +1,4 @@
+import { FallbackSettings } from './FallbackSettings.js';
 import { Budgets } from './Budgets.js';
 import { Pricing } from './Pricing.js';
 import { ImageSettings } from './ImageSettings.js';
@@ -354,6 +355,7 @@ export function OperationsPage() {
           이미지 생성 사용
         </label>
       </section>
+      <FallbackSettings admin />
       <Budgets admin />
       <Pricing />
       <ImageSettings />

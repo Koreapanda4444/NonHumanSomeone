@@ -1,3 +1,4 @@
+import { Fallbacks } from '../../../packages/core/src/fallbacks.js';
 import { BudgetService, budgetLimitsSchema } from '../../../packages/core/src/budgets.js';
 import { Pricebook } from '../../../packages/core/src/pricing.js';
 import { usageTotals, type UsageRecord } from '../../../packages/core/src/usage.js';
@@ -34,6 +35,23 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/models/fallback', owner, (_req, res) =>
+    res.json(new Fallbacks(store).policy()),
+  );
+  app.put('/api/v1/admin/models/fallback', owner, (req, res) =>
+    res.json(new Fallbacks(store).setPolicy(req.body)),
+  );
+  app.get('/api/v1/models/fallback', (req, res) => {
+    const service = new Fallbacks(store);
+    res.json({
+      serverEnabled: service.policy().enabled,
+      consent: service.consent(req.user!.id),
+      pairs: service.available(),
+    });
+  });
+  app.put('/api/v1/models/fallback', (req, res) =>
+    res.json(new Fallbacks(store).setConsent(req.user!.id, req.body)),
+  );
   app.get('/api/v1/admin/budgets', owner, (_req, res) =>
     res.json({ rules: new BudgetService(store).rules(), timezone: new Timezones(store).server() }),
   );

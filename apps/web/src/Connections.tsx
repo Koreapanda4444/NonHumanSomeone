@@ -1,3 +1,4 @@
+import { FallbackSettings } from './FallbackSettings.js';
 import { Budgets } from './Budgets.js';
 import { ReactionSettings } from './ReactionSettings.js';
 import { localParts } from '../../../packages/core/src/timezones.js';
@@ -831,6 +832,7 @@ export function ConnectionsPage({
           ))}
       </section>
       {room && <ReactionSettings key={room.id} room={room} user={user} />}
+      <FallbackSettings />
       <Budgets />
       <section className="card">
         <h2>로그인한 기기</h2>
