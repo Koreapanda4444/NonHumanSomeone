@@ -1,3 +1,4 @@
+import { stopChild } from './process.ts';
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, existsSync, mkdirSync } from 'node:fs';
@@ -439,14 +440,6 @@ try {
 } finally {
   if (errors.length) console.error('Browser page errors:', errors);
   if (browser) await browser.close();
-  child.kill('SIGTERM');
-  await new Promise((r) => {
-    if (child.exitCode !== null) return r();
-    child.once('exit', r);
-    setTimeout(() => {
-      child.kill('SIGKILL');
-      r();
-    }, 5000).unref();
-  });
+  await stopChild(child);
   rmSync(data, { recursive: true, force: true });
 }

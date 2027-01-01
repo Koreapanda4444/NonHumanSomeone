@@ -1,3 +1,4 @@
+import { stopChild } from './process.ts';
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -48,15 +49,7 @@ export async function bootBrowser(options = {}) {
   launch();
   observe();
   async function stop() {
-    child.kill('SIGTERM');
-    await new Promise((r) => {
-      if (child.exitCode !== null) return r();
-      child.once('exit', r);
-      setTimeout(() => {
-        child.kill('SIGKILL');
-        r();
-      }, 5000).unref();
-    });
+    await stopChild(child);
   }
   async function close() {
     if (browser) await browser.close();
