@@ -176,3 +176,36 @@ test('C148 own usage API never includes another actors rows or counts', async (t
   assert.equal(response.body.totals.totalTokens, 0);
   assert.equal(JSON.stringify(response.body).includes('PRIVATE_OTHER_MODEL'), false);
 });
+test('C153a partial token reporting keeps the priced reservation uncertain until all required units are observed', async () => {
+  const { Pricebook } = await import('../packages/core/src/pricing.js'),
+    s = new SqliteRepository(),
+    ledger = new UsageLedger(s, () => 100),
+    book = new Pricebook(s, () => 100);
+  try {
+    book.add({
+      provider: 'test',
+      model: 'partial',
+      task: 'text',
+      currency: 'USD',
+      effectiveAt: 100,
+      inputPerMillion: 1,
+      outputPerMillion: 2,
+    });
+    const row = ledger.reserve({
+      provider: 'test',
+      model: 'partial',
+      task: 'text',
+      reservation: { inputTokens: 100, outputTokens: 100, totalTokens: 200 },
+    });
+    ledger.observe(row.id, tokenUsage(3, undefined, 5));
+    ledger.finish(row.id, 'failed');
+    assert.equal(s.get<UsageRecord>('usage', row.id)?.budgetState, 'uncertain');
+    assert.ok(s.get<UsageRecord>('usage', row.id)!.reservation!.cost! > 0);
+    ledger.observe(row.id, tokenUsage(3, 2, 5));
+    ledger.finish(row.id, 'failed');
+    assert.equal(s.get<UsageRecord>('usage', row.id)?.budgetState, 'settled');
+    assert.equal(s.get<UsageRecord>('usage', row.id)?.status, 'failed');
+  } finally {
+    s.close();
+  }
+});

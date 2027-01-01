@@ -152,11 +152,18 @@ export class UsageLedger {
     const next = {
       ...current,
       status,
-      budgetState: [current.totalTokens, current.images, current.audioSeconds].some(
-        (v) => v !== null && v !== undefined,
-      )
-        ? ('settled' as const)
-        : ('uncertain' as const),
+      budgetState:
+        (current.task === 'image'
+          ? current.images != null
+          : current.task === 'stt' || current.task === 'tts'
+            ? current.audioSeconds != null
+            : current.totalTokens != null) &&
+        !(
+          current.reservation?.cost != null &&
+          new Pricebook(this.store).estimate(current).amount === null
+        )
+          ? ('settled' as const)
+          : ('uncertain' as const),
       durationMs: Math.max(0, this.now() - current.at),
       ...(category && /^[a-z_]{1,60}$/.test(category) ? { category } : {}),
     };

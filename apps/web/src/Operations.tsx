@@ -36,7 +36,10 @@ interface Usage {
     images: number | null;
     audioSeconds: number | null;
   };
-  byProvider: Record<string, { calls: number; tokens: number }>;
+  byProvider: Record<
+    string,
+    { calls: number; tokens: number; totalTokens: number | null; unknownCalls: number }
+  >;
   errors: { id: string; category: string; at: number; provider: string }[];
 }
 interface Delivery {
@@ -264,7 +267,7 @@ export function OperationsPage() {
             <tr>
               <th>공급자</th>
               <th>호출</th>
-              <th>토큰</th>
+              <th>제공된 총 토큰</th>
             </tr>
           </thead>
           <tbody>
@@ -272,7 +275,10 @@ export function OperationsPage() {
               <tr key={p}>
                 <td>{p}</td>
                 <td>{u.calls}</td>
-                <td>{u.tokens}</td>
+                <td>
+                  {u.totalTokens ?? '미제공'}
+                  {u.unknownCalls > 0 && <small> · 미제공 {u.unknownCalls}건</small>}
+                </td>
               </tr>
             ))}
           </tbody>
