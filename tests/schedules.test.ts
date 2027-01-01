@@ -141,3 +141,60 @@ test('C133 per-topic explicit consent binds followup to exact room and character
     s.close();
   }
 });
+test('C134 quiet crossing midnight, separate caps, concurrent claims and immediate persisted stop prevent bursts', async () => {
+  const s = new SqliteRepository();
+  s.put('rooms', {
+    id: 'r',
+    kind: 'personal',
+    ownerId: 'u',
+    platform: 'web',
+    characterId: 'h',
+    segment: 's',
+  });
+  s.put('members', { id: 'm', roomId: 'r', userId: 'u' });
+  const noon = Date.parse('2027-01-01T12:00Z'),
+    svc = new Schedules(s, noon - 100),
+    input = {
+      roomId: 'r',
+      dueAt: noon,
+      timezone: 'UTC',
+      text: 'notice',
+      kind: 'reminder' as const,
+      consent: true,
+      quietStart: '00:00',
+      quietEnd: '00:00',
+    };
+  try {
+    svc.setPolicy('u', { reminderDaily: 1, quietStart: '22:00', quietEnd: '08:00' });
+    const a = svc.create('u', input, noon - 1);
+    svc.create('u', input, noon - 1);
+    let sent = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const pending = svc.tick(noon, async (_s, allowed) => {
+      sent++;
+      await gate;
+      assert.equal(allowed(), false);
+    });
+    await svc.tick(noon, async () => {
+      sent++;
+    });
+    assert.equal(sent, 1);
+    svc.setPolicy('u', { stopped: true });
+    release();
+    await pending;
+    assert.equal(s.get<Schedule>('schedules', a.id)?.status, 'cancelled');
+    assert.equal(svc.policy('u').stopped, true);
+    svc.setPolicy('u', {});
+    const late = svc.create('u', { ...input, dueAt: noon + 100 }, noon);
+    svc.setPolicy('u', { quietStart: '22:00', quietEnd: '08:00', quietReminders: true });
+    assert.equal(svc.allowed(late, Date.parse('2027-01-01T23:00Z')), false);
+    const restarted = new Schedules(s, noon + 1000);
+    await restarted.tick(noon + 1000, async () => {
+      sent++;
+    });
+    assert.equal(sent, 1);
+  } finally {
+    s.close();
+  }
+});

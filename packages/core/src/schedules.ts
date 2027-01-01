@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Repository, Room } from './ports.js';
-import { timezoneSchema } from './timezones.js';
+import { localParts, Timezones, timezoneSchema } from './timezones.js';
 import { isMember } from './scopes.js';
 export interface Schedule {
   id: string;
@@ -16,6 +16,7 @@ export interface Schedule {
   quietEnd: string;
   status: 'queued' | 'sending' | 'sent' | 'cancelled' | 'missed' | 'unknown';
   sentAt?: number;
+  reservedAt?: number;
   revision?: number;
   topic?: string;
   topicSourceId?: string;
@@ -48,18 +49,74 @@ export function quiet(now: number, timezone: string, start = '22:00', end = '08:
       ? value >= start && value < end
       : value >= start || value < end;
 }
+export const schedulePolicySchema = z
+  .object({
+    stopped: z.boolean().default(false),
+    reminderDaily: z.number().int().min(0).max(100).default(20),
+    followupDaily: z.number().int().min(0).max(10).default(1),
+    quietStart: hhmm.default('22:00'),
+    quietEnd: hhmm.default('08:00'),
+    quietReminders: z.boolean().default(false),
+  })
+  .strict();
 export class Schedules {
   constructor(
     readonly store: Repository,
     readonly startedAt: number,
+    readonly clock?: () => number,
   ) {
     for (const s of store.list<Schedule>('schedules'))
       if (s.status === 'sending') store.put('schedules', { ...s, status: 'unknown' });
+  }
+  policy(actorId: string) {
+    return schedulePolicySchema.parse(
+      this.store.get<{ id: string; value: unknown }>('settings', 'schedule-policy:' + actorId)
+        ?.value ?? {},
+    );
+  }
+  setPolicy(actorId: string, value: unknown) {
+    const policy = schedulePolicySchema.parse(value);
+    this.store.transaction(() => {
+      this.store.put('settings', { id: 'schedule-policy:' + actorId, value: policy });
+      if (policy.stopped)
+        for (const s of this.store.list<Schedule>('schedules'))
+          if (s.ownerId === actorId && ['queued', 'sending'].includes(s.status))
+            this.cancel(actorId, s.id);
+    });
+    return policy;
+  }
+  private quotaAllowed(s: Schedule, now: number) {
+    const policy = this.policy(s.ownerId),
+      zone = new Timezones(this.store).forActor(s.ownerId).timezone;
+    const day = (at: number) => {
+      const p = localParts(at, zone);
+      return p.year + '-' + p.month + '-' + p.day;
+    };
+    const used = this.store
+      .list<Schedule>('schedules')
+      .filter(
+        (x) =>
+          x.id !== s.id &&
+          x.ownerId === s.ownerId &&
+          x.kind === s.kind &&
+          x.reservedAt !== undefined &&
+          day(x.reservedAt) === day(now),
+      ).length;
+    return (
+      !policy.stopped &&
+      used < (s.kind === 'followup' ? policy.followupDaily : policy.reminderDaily) &&
+      (!(
+        this.store.get('settings', 'schedule-policy:' + s.ownerId) &&
+        (s.kind === 'followup' || policy.quietReminders)
+      ) ||
+        !quiet(now, zone, policy.quietStart, policy.quietEnd))
+    );
   }
   create(actorId: string, input: Omit<Schedule, 'id' | 'ownerId' | 'status'>, now: number) {
     const room = this.store.get<Room>('rooms', input.roomId);
     if (!room || room.kind === 'temporary' || !isMember(this.store, room.id, actorId))
       throw Error('Forbidden schedule');
+    if (this.policy(actorId).stopped) throw Error('Schedules are stopped');
     if (
       !Number.isFinite(input.dueAt) ||
       input.dueAt <= now ||
@@ -173,6 +230,8 @@ export class Schedules {
       !['queued', 'sending'].includes(current.status) ||
       (current.revision ?? 1) !== (s.revision ?? 1) ||
       !room ||
+      room.archived ||
+      !this.quotaAllowed(s, now) ||
       !isMember(this.store, s.roomId, s.ownerId)
     )
       return false;
@@ -237,8 +296,8 @@ export class Schedules {
       }
       const claimed = this.store.transaction(() => {
         const c = this.store.get<Schedule>('schedules', s.id)!;
-        if (c.status !== 'queued') return false;
-        this.store.put('schedules', { ...s, status: 'sending' });
+        if (c.status !== 'queued' || !this.allowed(c, now)) return false;
+        this.store.put('schedules', { ...s, status: 'sending', reservedAt: now });
         return true;
       });
       if (!claimed) continue;
@@ -247,14 +306,14 @@ export class Schedules {
           this.store.put('schedules', { ...s, status: 'cancelled', consent: false });
           continue;
         }
-        await send(s, () => this.allowed(s, now));
+        await send(s, () => this.allowed(s, this.clock?.() ?? now));
         const current = this.store.get<Schedule>('schedules', s.id)!;
         if (current.status !== 'cancelled')
-          this.store.put('schedules', { ...s, status: 'sent', sentAt: now });
+          this.store.put('schedules', { ...current, status: 'sent', sentAt: now });
       } catch {
         const current = this.store.get<Schedule>('schedules', s.id)!;
         if (current.status !== 'cancelled')
-          this.store.put('schedules', { ...s, status: 'unknown' });
+          this.store.put('schedules', { ...current, status: 'unknown' });
       }
     }
   }

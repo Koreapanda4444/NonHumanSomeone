@@ -60,7 +60,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
   const chars = new CharacterCatalog(store),
     memories = new MemoryService(store);
-  const schedules = new Schedules(store, deps.now?.() ?? Date.now());
+  const schedules = new Schedules(store, deps.now?.() ?? Date.now(), deps.now ?? Date.now);
   app.get(
     '/api/v1/characters/:id/avatar',
     tracked(deps, async (req, res) => {
@@ -544,6 +544,10 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       ),
     );
   });
+  app.get('/api/v1/schedules/policy', (req, res) => res.json(schedules.policy(req.user!.id)));
+  app.put('/api/v1/schedules/policy', (req, res) =>
+    res.json(schedules.setPolicy(req.user!.id, req.body)),
+  );
   app.get('/api/v1/schedules', (req, res) =>
     res.json(store.list<Schedule>('schedules').filter((s) => s.ownerId === req.user!.id)),
   );

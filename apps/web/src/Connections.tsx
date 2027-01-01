@@ -45,6 +45,14 @@ export function ConnectionsPage({
   onLogout: () => void;
 }) {
   const timezone = useTimezone();
+  const [schedulePolicy, setSchedulePolicy] = useState<{
+    stopped: boolean;
+    reminderDaily: number;
+    followupDaily: number;
+    quietStart: string;
+    quietEnd: string;
+    quietReminders: boolean;
+  }>();
   const [editingSchedule, setEditingSchedule] = useState<Schedule>();
   const scheduleRequest = useRef(crypto.randomUUID());
   const [ownScope, setOwnScope] = useState<PreferenceScope>('room'),
@@ -136,6 +144,9 @@ export function ConnectionsPage({
       style?: { value?: { length?: string; address?: string } };
     }>();
   const load = () => {
+    void api<NonNullable<typeof schedulePolicy>>('/schedules/policy')
+      .then(setSchedulePolicy)
+      .catch((e) => setError(errorText(e)));
     void api<{ rating: number }>('/preferences')
       .then((p) => setPreference(p.rating))
       .catch(() => {});
@@ -636,6 +647,88 @@ export function ConnectionsPage({
       )}
       <section className="card">
         <h2>예약과 후속 확인</h2>
+        {schedulePolicy && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void change('/schedules/policy', 'PUT', schedulePolicy);
+            }}
+          >
+            <p>중지하면 대기 작업을 취소해요. 재시작 때 지난 예약을 몰아서 보내지 않아요.</p>
+            <div className="form-grid">
+              <label>
+                예약 알림 일일 상한
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={schedulePolicy.reminderDaily}
+                  onChange={(e) =>
+                    setSchedulePolicy({ ...schedulePolicy, reminderDaily: Number(e.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                후속 확인 일일 상한
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={schedulePolicy.followupDaily}
+                  onChange={(e) =>
+                    setSchedulePolicy({ ...schedulePolicy, followupDaily: Number(e.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                조용한 시간 시작
+                <input
+                  type="time"
+                  value={schedulePolicy.quietStart}
+                  onChange={(e) =>
+                    setSchedulePolicy({ ...schedulePolicy, quietStart: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                조용한 시간 끝
+                <input
+                  type="time"
+                  value={schedulePolicy.quietEnd}
+                  onChange={(e) =>
+                    setSchedulePolicy({ ...schedulePolicy, quietEnd: e.target.value })
+                  }
+                />
+              </label>
+            </div>
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={schedulePolicy.quietReminders}
+                onChange={(e) =>
+                  setSchedulePolicy({ ...schedulePolicy, quietReminders: e.target.checked })
+                }
+              />
+              예약 알림에도 내 조용한 시간 적용
+            </label>
+            <button>연락 제한 저장</button>
+            <button
+              type="button"
+              onClick={() =>
+                void change('/schedules/policy', 'PUT', {
+                  ...schedulePolicy,
+                  stopped: !schedulePolicy.stopped,
+                })
+              }
+            >
+              {schedulePolicy.stopped ? '새 예약 허용' : '모든 예약 즉시 중지'}
+            </button>
+            <p role="status">
+              {schedulePolicy.stopped ? '예약 중지 중' : '화제별 동의한 예약만 허용'} · 표시 시간대{' '}
+              {timezone}
+            </p>
+          </form>
+        )}
         {room && room.kind !== 'temporary' ? (
           <form key={editingSchedule?.id ?? 'new'} onSubmit={(e) => void schedule(e)}>
             <p>
