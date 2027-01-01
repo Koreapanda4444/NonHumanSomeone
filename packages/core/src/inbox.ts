@@ -20,6 +20,9 @@ export class RoomQueue {
       .catch(() => {});
     return next;
   }
+  get size() {
+    return this.tails.size;
+  }
   async drain() {
     await Promise.allSettled(this.tails.values());
   }

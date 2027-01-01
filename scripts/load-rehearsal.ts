@@ -13,8 +13,8 @@ import { deleteRoom } from '../packages/core/src/room-lifecycle.js';
 import type { Room } from '../packages/core/src/ports.js';
 import type { OutboxRecord } from '../packages/core/src/outbox.js';
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-export async function createLoadRehearsal() {
-  const store = new SqliteRepository();
+export async function createLoadRehearsal(database = ':memory:') {
+  const store = new SqliteRepository(database);
   let calls = 0,
     providerFailures = 0;
   let generated = 0,

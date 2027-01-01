@@ -439,6 +439,16 @@ export class Engine {
     }
     return this.readState(roomId);
   }
+  runtimeStats() {
+    return {
+      controllers: this.controllers.size,
+      cancellationMarkers: this.cancelled.size,
+      queueRooms: this.inbox.queue.size,
+      temporaryEngines: this.temporary.size,
+      temporaryStops: this.temporaryStops.size,
+      progressListeners: this.progress.listenerCount,
+    };
+  }
   cancel(id: string, actorId: string): void {
     const source = id.endsWith(':assistant') ? id.slice(0, -10) : id;
     const record = this.store.get<InboxRecord>('inbox', source);
@@ -448,7 +458,7 @@ export class Engine {
     }
     if (!record || actorFor(this.store, record.event) !== actorId)
       throw Error('Forbidden cancellation');
-    this.cancelled.add(source);
+    if (['received', 'processing'].includes(record.status)) this.cancelled.add(source);
     this.controllers.get(source + ':assistant')?.abort();
     this.outbox.cancel((a) => a.sourceEventId === source);
     const turn = this.store.get<Turn>('turns', source + ':assistant');
@@ -674,704 +684,733 @@ export class Engine {
     return this.inbox.receive(
       e,
       async (record) => {
-        if (this.stopped || parentSignal?.aborted || this.cancelled.has(record.id)) {
-          for (const suffix of [':user', ':assistant']) {
-            const turn = this.store.get<Turn>('turns', record.id + suffix);
-            if (turn)
-              this.store.put('turns', { ...turn, status: 'cancelled', reasonCode: 'cancelled' });
+        try {
+          if (this.stopped || parentSignal?.aborted || this.cancelled.has(record.id)) {
+            for (const suffix of [':user', ':assistant']) {
+              const turn = this.store.get<Turn>('turns', record.id + suffix);
+              if (turn)
+                this.store.put('turns', { ...turn, status: 'cancelled', reasonCode: 'cancelled' });
+            }
+            return undefined;
           }
-          return undefined;
-        }
-        const room = this.roomFor(e);
-        if (e.bot || e.kind === 'system' || e.kind === 'reaction') return undefined;
-        if (!isMember(this.store, room.id, actorFor(this.store, e))) {
-          if (e.platform === 'web' || room.kind === 'personal') throw Error('Forbidden room');
-          this.store.put('members', {
-            id: JSON.stringify([room.id, actorFor(this.store, e)]),
-            roomId: room.id,
-            userId: actorFor(this.store, e),
-            role: 'member',
-          });
-        }
-        const character = new CharacterCatalog(this.store).revision(
-          room.characterId,
-          room.revision,
-        );
-        const cap = ceiling(
-          room.rating,
-          character.rating,
-          this.store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
-          this.store.get<{ id: string; value: number }>(
-            'settings',
-            'user-rating:' + actorFor(this.store, e),
-          )?.value ?? 0,
-        );
-        const permissionVersion =
-          this.store.get<{ id: string; value: number }>('settings', 'permissions-version')?.value ??
-          0;
-        const at = this.clock.now();
-        const interpreted = { ...e, text: interpretKorean(e.text) };
-        const confirmations = new ImageConfirmations(this.store);
-        const imageFollowup = confirmations.inspect(e, room, at);
-        const automaticPreference = new ParticipationPreferences(this.store).status(
-            actorFor(this.store, e),
-            room,
-          ),
-          automaticAllowed = automaticPreference.automatic;
-        const behavior = this.store.get<{ id: string; enabled?: boolean; participation?: boolean }>(
-          'settings',
-          'room-behavior:' + room.id,
-        );
-        const baseEffective = effectiveSettings(this.store, room, character);
-        const personalStyle = new ConversationPreferences(this.store).resolve(
-          actorFor(this.store, e),
-          room,
-          baseEffective.style,
-          e.conversation,
-        );
-        const effective = {
-          ...baseEffective,
-          style: personalStyle.style,
-          explicitLength: baseEffective.explicitLength || personalStyle.explicitLength,
-        };
-        let autoDecision: import('./types.js').Decision | undefined;
-        if (
-          effective.enabled &&
-          effective.participation.mode === 'AUTO' &&
-          automaticAllowed &&
-          !e.direct &&
-          !directedToBot(e) &&
-          !imageFollowup &&
-          !e.bot &&
-          !e.otherTarget &&
-          ['message', 'audio'].includes(e.kind)
-        ) {
-          try {
-            const input = {
-              event: interpreted,
-              room,
-              character,
-              style: effective.style,
-              now: at,
-              context: participationContext(this.store, interpreted, room, character, at, cap),
-            };
-            const target = conversationTarget(input);
-            autoDecision =
-              target.kind === 'human'
-                ? { action: 'ignore', reasonCode: target.reasonCode }
-                : await this.autonomy.evaluate(input);
-          } catch {
-            /* Conservative silence, no provider fallback. */
+          const room = this.roomFor(e);
+          if (e.bot || e.kind === 'system' || e.kind === 'reaction') return undefined;
+          if (!isMember(this.store, room.id, actorFor(this.store, e))) {
+            if (e.platform === 'web' || room.kind === 'personal') throw Error('Forbidden room');
+            this.store.put('members', {
+              id: JSON.stringify([room.id, actorFor(this.store, e)]),
+              roomId: room.id,
+              userId: actorFor(this.store, e),
+              role: 'member',
+            });
           }
-        }
-        const last = this.store.get<{ id: string; at: number }>(
-          'settings',
-          'last-participation:' + room.id,
-        );
-        const followup = relatedFollowup(
-          e,
-          this.turns(room.id).filter((turn) => turn.segment === room.segment && turn.rating <= cap),
-          actorFor(this.store, e),
-          at,
-        );
-        let decision = withResponseBehavior(
-          decide(
-            interpreted,
-            {
-              enabled: effective.enabled,
-              automaticAllowed,
-              automaticReason: automaticPreference.targetAllowed
-                ? undefined
-                : 'room_target_not_allowed',
-              autoDecision,
-              mode: effective.participation.mode,
-              conversationContinuation:
-                effective.participation.mode === 'CONVERSATION' &&
-                this.conversations.allows(
-                  interpreted,
-                  room,
-                  character,
-                  at,
-                  new ParticipationModes(this.store).window(room).windowMs,
-                ),
-              participation: behavior?.participation ?? false,
-              initiative: character.traits.initiative,
-              relevant: e.replyToBot || followup,
-              followup,
-              imageConfirmation: Boolean(imageFollowup && imageFollowup.action !== 'other'),
-              lastSpokeAt: last?.at,
-            },
-            at,
-          ),
-        );
-        if (
-          decision.action === 'react' &&
-          (effective.style.emoji === 0 ||
-            !new Reactions(this.store).enabled(actorFor(this.store, e), room))
-        )
-          decision =
-            e.direct || directedToBot(e)
-              ? { action: 'reply', behavior: 'SHORT_REPLY', reasonCode: 'text_acknowledgement' }
-              : { action: 'ignore', behavior: 'IGNORE', reasonCode: 'reaction_disabled' };
-        if (decision.action === 'command') return undefined;
-        let quotaId: string | undefined;
-        if (
-          effective.participation.mode === 'AUTO' &&
-          !e.direct &&
-          !directedToBot(e) &&
-          !imageFollowup &&
-          decision.action !== 'ignore'
-        ) {
-          const reservation = this.autonomyQuota.reserve(
-            e,
-            room,
-            at,
-            decision.action === 'react' ? 'reaction' : 'text',
+          const character = new CharacterCatalog(this.store).revision(
+            room.characterId,
+            room.revision,
           );
-          if (reservation.allowed) quotaId = reservation.id;
-          else
-            decision = { action: 'ignore', behavior: 'IGNORE', reasonCode: reservation.reasonCode };
-        }
-        const diagnostics = new ParticipationDiagnostics(this.store);
-        const diagnosticId = diagnostics.record(room.id, at, {
-          ...decision,
-          classificationCalled: autoDecision?.classificationCalled,
-        });
-        const base = {
-          roomId: room.id,
-          at,
-          segment: room.segment,
-          rating: 0 as const,
-          expiresAt: at + (this.options.ttlDays ?? 30) * 86400000,
-          sourceEventId: record.id,
-          stateEventId: (() => {
-            const original = e.regeneratedFrom ? this.findTurn(e.regeneratedFrom) : undefined;
-            return original?.roomId === room.id
-              ? (original.stateEventId ?? original.sourceEventId)
-              : record.id;
-          })(),
-          policyVersion: room.policyVersion,
-          permissionVersion,
-          behavior: decision.behavior,
-          preferenceRevision: new ConversationPreferences(this.store).version(
+          const cap = ceiling(
+            room.rating,
+            character.rating,
+            this.store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+            this.store.get<{ id: string; value: number }>(
+              'settings',
+              'user-rating:' + actorFor(this.store, e),
+            )?.value ?? 0,
+          );
+          const permissionVersion =
+            this.store.get<{ id: string; value: number }>('settings', 'permissions-version')
+              ?.value ?? 0;
+          const at = this.clock.now();
+          const interpreted = { ...e, text: interpretKorean(e.text) };
+          const confirmations = new ImageConfirmations(this.store);
+          const imageFollowup = confirmations.inspect(e, room, at);
+          const automaticPreference = new ParticipationPreferences(this.store).status(
+              actorFor(this.store, e),
+              room,
+            ),
+            automaticAllowed = automaticPreference.automatic;
+          const behavior = this.store.get<{
+            id: string;
+            enabled?: boolean;
+            participation?: boolean;
+          }>('settings', 'room-behavior:' + room.id);
+          const baseEffective = effectiveSettings(this.store, room, character);
+          const personalStyle = new ConversationPreferences(this.store).resolve(
             actorFor(this.store, e),
             room,
-          ),
-          autonomous:
+            baseEffective.style,
+            e.conversation,
+          );
+          const effective = {
+            ...baseEffective,
+            style: personalStyle.style,
+            explicitLength: baseEffective.explicitLength || personalStyle.explicitLength,
+          };
+          let autoDecision: import('./types.js').Decision | undefined;
+          if (
+            effective.enabled &&
+            effective.participation.mode === 'AUTO' &&
+            automaticAllowed &&
+            !e.direct &&
+            !directedToBot(e) &&
+            !imageFollowup &&
+            !e.bot &&
+            !e.otherTarget &&
+            ['message', 'audio'].includes(e.kind)
+          ) {
+            try {
+              const input = {
+                event: interpreted,
+                room,
+                character,
+                style: effective.style,
+                now: at,
+                context: participationContext(this.store, interpreted, room, character, at, cap),
+              };
+              const target = conversationTarget(input);
+              autoDecision =
+                target.kind === 'human'
+                  ? { action: 'ignore', reasonCode: target.reasonCode }
+                  : await this.autonomy.evaluate(input);
+            } catch {
+              /* Conservative silence, no provider fallback. */
+            }
+          }
+          const last = this.store.get<{ id: string; at: number }>(
+            'settings',
+            'last-participation:' + room.id,
+          );
+          const followup = relatedFollowup(
+            e,
+            this.turns(room.id).filter(
+              (turn) => turn.segment === room.segment && turn.rating <= cap,
+            ),
+            actorFor(this.store, e),
+            at,
+          );
+          let decision = withResponseBehavior(
+            decide(
+              interpreted,
+              {
+                enabled: effective.enabled,
+                automaticAllowed,
+                automaticReason: automaticPreference.targetAllowed
+                  ? undefined
+                  : 'room_target_not_allowed',
+                autoDecision,
+                mode: effective.participation.mode,
+                conversationContinuation:
+                  effective.participation.mode === 'CONVERSATION' &&
+                  this.conversations.allows(
+                    interpreted,
+                    room,
+                    character,
+                    at,
+                    new ParticipationModes(this.store).window(room).windowMs,
+                  ),
+                participation: behavior?.participation ?? false,
+                initiative: character.traits.initiative,
+                relevant: e.replyToBot || followup,
+                followup,
+                imageConfirmation: Boolean(imageFollowup && imageFollowup.action !== 'other'),
+                lastSpokeAt: last?.at,
+              },
+              at,
+            ),
+          );
+          if (
+            decision.action === 'react' &&
+            (effective.style.emoji === 0 ||
+              !new Reactions(this.store).enabled(actorFor(this.store, e), room))
+          )
+            decision =
+              e.direct || directedToBot(e)
+                ? { action: 'reply', behavior: 'SHORT_REPLY', reasonCode: 'text_acknowledgement' }
+                : { action: 'ignore', behavior: 'IGNORE', reasonCode: 'reaction_disabled' };
+          if (decision.action === 'command') return undefined;
+          let quotaId: string | undefined;
+          if (
             effective.participation.mode === 'AUTO' &&
             !e.direct &&
             !directedToBot(e) &&
-            !imageFollowup,
-          participationKind: (e.direct ||
-          directedToBot(e) ||
-          (imageFollowup && imageFollowup.action !== 'other')
-            ? 'direct'
-            : 'automatic') as 'direct' | 'automatic',
-          ...(e.regeneratedFrom ? { regeneratedFrom: e.regeneratedFrom } : {}),
-        };
-        const user: Turn = {
-          ...base,
-          actorId: actorFor(this.store, e),
-          rating: classify(e.text) === 'unsupported' ? cap : (classify(e.text) as 0 | 12 | 15 | 17),
-          attachmentIds: e.attachments.map((a) => a.id),
-          id: record.id + ':user',
-          senderId: e.senderId,
-          role: 'user',
-          text: e.text,
-          sequence: record.sequence * 2,
-          status: permitted(e.text, cap) ? 'sent' : 'failed',
-          ...(e.replyTo ? { replyTo: e.replyTo } : {}),
-        };
-        this.store.put('turns', user);
-        if (decision.action === 'ignore') {
-          this.store.remove('turns', record.id + ':assistant');
-          this.emit({ roomId: room.id, turnId: record.id + ':assistant', status: 'ignored', at });
-          return undefined;
-        }
-        if (user.status === 'sent' && !e.regeneratedFrom)
-          new InteractionHistory(this.store).record(
-            actorFor(this.store, e),
+            !imageFollowup &&
+            decision.action !== 'ignore'
+          ) {
+            const reservation = this.autonomyQuota.reserve(
+              e,
+              room,
+              at,
+              decision.action === 'react' ? 'reaction' : 'text',
+            );
+            if (reservation.allowed) quotaId = reservation.id;
+            else
+              decision = {
+                action: 'ignore',
+                behavior: 'IGNORE',
+                reasonCode: reservation.reasonCode,
+              };
+          }
+          const diagnostics = new ParticipationDiagnostics(this.store);
+          const diagnosticId = diagnostics.record(room.id, at, {
+            ...decision,
+            classificationCalled: autoDecision?.classificationCalled,
+          });
+          const base = {
+            roomId: room.id,
+            at,
+            segment: room.segment,
+            rating: 0 as const,
+            expiresAt: at + (this.options.ttlDays ?? 30) * 86400000,
+            sourceEventId: record.id,
+            stateEventId: (() => {
+              const original = e.regeneratedFrom ? this.findTurn(e.regeneratedFrom) : undefined;
+              return original?.roomId === room.id
+                ? (original.stateEventId ?? original.sourceEventId)
+                : record.id;
+            })(),
+            policyVersion: room.policyVersion,
+            permissionVersion,
+            behavior: decision.behavior,
+            preferenceRevision: new ConversationPreferences(this.store).version(
+              actorFor(this.store, e),
+              room,
+            ),
+            autonomous:
+              effective.participation.mode === 'AUTO' &&
+              !e.direct &&
+              !directedToBot(e) &&
+              !imageFollowup,
+            participationKind: (e.direct ||
+            directedToBot(e) ||
+            (imageFollowup && imageFollowup.action !== 'other')
+              ? 'direct'
+              : 'automatic') as 'direct' | 'automatic',
+            ...(e.regeneratedFrom ? { regeneratedFrom: e.regeneratedFrom } : {}),
+          };
+          const user: Turn = {
+            ...base,
+            actorId: actorFor(this.store, e),
+            rating:
+              classify(e.text) === 'unsupported' ? cap : (classify(e.text) as 0 | 12 | 15 | 17),
+            attachmentIds: e.attachments.map((a) => a.id),
+            id: record.id + ':user',
+            senderId: e.senderId,
+            role: 'user',
+            text: e.text,
+            sequence: record.sequence * 2,
+            status: permitted(e.text, cap) ? 'sent' : 'failed',
+            ...(e.replyTo ? { replyTo: e.replyTo } : {}),
+          };
+          this.store.put('turns', user);
+          if (decision.action === 'ignore') {
+            this.store.remove('turns', record.id + ':assistant');
+            this.emit({ roomId: room.id, turnId: record.id + ':assistant', status: 'ignored', at });
+            return undefined;
+          }
+          if (user.status === 'sent' && !e.regeneratedFrom)
+            new InteractionHistory(this.store).record(
+              actorFor(this.store, e),
+              room,
+              record.id,
+              at,
+              interpreted.text,
+              [character.id, character.name, ...character.aliases],
+            );
+          const extraction = this.store.get<{
+            id: string;
+            value: { enabled: boolean; maxCandidates: number };
+          }>('settings', 'memory-extraction:' + room.id)?.value;
+          const memories = await new MemoryIndex(
+            this.store,
+            this.options.embeddings?.(),
+            this.clock,
+          ).search(
+            {
+              actorId: actorFor(this.store, e),
+              room,
+              now: at,
+              cap,
+              identityId: identityKey(e.platform, e.accountId, e.senderId),
+            },
+            e.text,
+          );
+          const state = new StateService(this.store).event(
             room,
-            record.id,
+            character,
             at,
             interpreted.text,
-            [character.id, character.name, ...character.aliases],
+            base.stateEventId,
           );
-        const extraction = this.store.get<{
-          id: string;
-          value: { enabled: boolean; maxCandidates: number };
-        }>('settings', 'memory-extraction:' + room.id)?.value;
-        const memories = await new MemoryIndex(
-          this.store,
-          this.options.embeddings?.(),
-          this.clock,
-        ).search(
-          {
+          const excludedMemorySources = new MemoryService(this.store).excludedSources({
             actorId: actorFor(this.store, e),
             room,
             now: at,
             cap,
-            identityId: identityKey(e.platform, e.accountId, e.senderId),
-          },
-          e.text,
-        );
-        const state = new StateService(this.store).event(
-          room,
-          character,
-          at,
-          interpreted.text,
-          base.stateEventId,
-        );
-        const excludedMemorySources = new MemoryService(this.store).excludedSources({
-          actorId: actorFor(this.store, e),
-          room,
-          now: at,
-          cap,
-        });
-        const history = budgetHistory(
-          recent(
-            answerContext(this.store, this.store.list<Turn>('turns')),
-            room,
-            at,
-            cap,
-            this.options.historyLimit ?? 20,
-          ).filter(
-            (t) =>
-              t.id !== user.id &&
-              !excludedMemorySources.has(t.id) &&
-              !t.contextSourceIds?.some((id) => excludedMemorySources.has(id)),
-          ),
-          Math.max(0, 12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0)),
-        );
-        const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.text);
-        const responseStyle = adaptiveStyle(
-          effective.style,
-          effective.explicitLength,
-          interpreted.text,
-          history.filter((t) => t.role === 'user').map((t) => t.text),
-        );
-        const emotionallyAdjustedStyle = emotionStyle(
-          responseStyle,
-          effective.explicitLength,
-          interpreted.text,
-          state.emotions,
-        );
-        const selectedStyle =
-          decision.behavior === 'SHORT_REPLY' && !effective.explicitLength
-            ? { ...emotionallyAdjustedStyle, length: 'short' as const }
-            : emotionallyAdjustedStyle;
-        let lastStreamAt = 0;
-        let turn: Turn = {
-          ...base,
-          id: record.id + ':assistant',
-          senderId: room.characterId,
-          role: 'assistant',
-          text: '',
-          sequence: record.sequence * 2 + 1,
-          contextSourceIds: [user.id, ...history.map((t) => t.id)],
-          memoryIds: [
-            ...new Set([
-              ...memories.map((m) => m.id),
-              ...history.flatMap((t) => t.memoryIds ?? []),
-            ]),
-          ],
-          status: 'generating',
-        };
-        this.store.put('turns', turn);
-        this.emit({ roomId: room.id, turnId: turn.id, status: 'generating', at });
-        const abort = new AbortController();
-        const parentAbort = () => abort.abort();
-        parentSignal?.addEventListener('abort', parentAbort, { once: true });
-        this.controllers.set(turn.id, abort);
-        try {
-          if (extraction?.enabled && user.status === 'sent' && !e.regeneratedFrom) {
+          });
+          const history = budgetHistory(
+            recent(
+              answerContext(this.store, this.store.list<Turn>('turns')),
+              room,
+              at,
+              cap,
+              this.options.historyLimit ?? 20,
+            ).filter(
+              (t) =>
+                t.id !== user.id &&
+                !excludedMemorySources.has(t.id) &&
+                !t.contextSourceIds?.some((id) => excludedMemorySources.has(id)),
+            ),
+            Math.max(
+              0,
+              12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0),
+            ),
+          );
+          const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.text);
+          const responseStyle = adaptiveStyle(
+            effective.style,
+            effective.explicitLength,
+            interpreted.text,
+            history.filter((t) => t.role === 'user').map((t) => t.text),
+          );
+          const emotionallyAdjustedStyle = emotionStyle(
+            responseStyle,
+            effective.explicitLength,
+            interpreted.text,
+            state.emotions,
+          );
+          const selectedStyle =
+            decision.behavior === 'SHORT_REPLY' && !effective.explicitLength
+              ? { ...emotionallyAdjustedStyle, length: 'short' as const }
+              : emotionallyAdjustedStyle;
+          let lastStreamAt = 0;
+          let turn: Turn = {
+            ...base,
+            id: record.id + ':assistant',
+            senderId: room.characterId,
+            role: 'assistant',
+            text: '',
+            sequence: record.sequence * 2 + 1,
+            contextSourceIds: [user.id, ...history.map((t) => t.id)],
+            memoryIds: [
+              ...new Set([
+                ...memories.map((m) => m.id),
+                ...history.flatMap((t) => t.memoryIds ?? []),
+              ]),
+            ],
+            status: 'generating',
+          };
+          this.store.put('turns', turn);
+          this.emit({ roomId: room.id, turnId: turn.id, status: 'generating', at });
+          const abort = new AbortController();
+          const parentAbort = () => abort.abort();
+          parentSignal?.addEventListener('abort', parentAbort, { once: true });
+          this.controllers.set(turn.id, abort);
+          try {
+            if (extraction?.enabled && user.status === 'sent' && !e.regeneratedFrom) {
+              try {
+                await new ModelJobs(this.store, this.provider, this.clock).extract(
+                  { actorId: actorFor(this.store, e), room, now: at, cap },
+                  user.id,
+                  extraction.maxCandidates,
+                  abort.signal,
+                );
+              } catch {
+                this.store.put('audit', {
+                  id: 'extraction:' + record.id,
+                  category: 'memory_extraction_failed',
+                  at: this.clock.now(),
+                });
+              }
+              abort.signal.throwIfAborted();
+            }
+            if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
+            if (!permitted(e.text, cap)) throw Error('rating_input');
+            const files =
+              decision.action === 'react'
+                ? undefined
+                : await this.options.prepare?.(e, actorFor(this.store, e), room, abort.signal);
+            abort.signal.throwIfAborted();
+            if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
+            const confirmation = imageFollowup
+              ? confirmations.claim(imageFollowup, e, record.id)
+              : undefined;
+            const image =
+              decision.action === 'react' || files?.blocked
+                ? undefined
+                : (confirmation?.result ??
+                  (await this.options.image?.(confirmation?.event ?? e, room, abort.signal, {
+                    requestId: record.id,
+                    allowed: () => this.deliveryAllowed(turn),
+                    rootRequestId:
+                      imageFollowup?.turn.imageGeneration?.rootRequestId ??
+                      (e.regeneratedFrom
+                        ? this.findTurn(e.regeneratedFrom)?.imageGeneration?.rootRequestId
+                        : undefined),
+                    parentTurnId: imageFollowup?.turn.id ?? e.regeneratedFrom,
+                    onState: (imageGeneration) => {
+                      const current = this.store.get<Turn>('turns', turn.id);
+                      if (!current || current.deleted || !this.store.get('rooms', room.id)) return;
+                      turn = {
+                        ...turn,
+                        ...(current.status === 'cancelled' ? { status: 'cancelled' as const } : {}),
+                        imageGeneration,
+                      };
+                      this.store.put('turns', turn);
+                      this.emit({
+                        roomId: room.id,
+                        turnId: turn.id,
+                        status: turn.status,
+                        at: this.clock.now(),
+                      });
+                    },
+                  })));
+            const reaction =
+              decision.action === 'react'
+                ? (this.options.reaction?.(e, actorFor(this.store, e), room) ?? {
+                    text: '👍',
+                    reactionKind: 'emoji' as const,
+                  })
+                : undefined;
+            let output =
+              decision.action === 'react'
+                ? { ...reaction!, tokens: 0 }
+                : files?.blocked
+                  ? { text: files.blocked, tokens: 0 }
+                  : (image ??
+                    (diagnostics.generated(diagnosticId),
+                    await this.provider.generate({
+                      purpose: 'text',
+                      allowed: () => this.deliveryAllowed(turn),
+                      context: {
+                        requestId: record.id + ':text',
+                        actorId: actorFor(this.store, e),
+                        roomId: room.id,
+                        characterId: room.characterId,
+                        revision: room.revision,
+                        models: character.models,
+                        temporary: room.kind === 'temporary',
+                        sourceIds: turn.contextSourceIds,
+                        memoryIds: turn.memoryIds,
+                        segment: room.segment,
+                        policyVersion: room.policyVersion,
+                        cap,
+                        identityId: identityKey(e.platform, e.accountId, e.senderId),
+                      },
+                      system:
+                        instructions(character, selectedStyle, cap, {
+                          text: e.text,
+                          referenceChars:
+                            e.text.length +
+                            history.reduce((sum, t) => sum + t.text.length, 0) +
+                            memories.reduce((sum, m) => sum + m.text.length, 0),
+                        }) +
+                        '\n' +
+                        consistencyGuidance(actorFor(this.store, e), room.characterId) +
+                        '\n' +
+                        participantsReference(this.store, e, room, history) +
+                        '\n' +
+                        timeReference(
+                          this.store,
+                          {
+                            actorId: actorFor(this.store, e),
+                            room,
+                            now: at,
+                            cap,
+                            identityId: identityKey(e.platform, e.accountId, e.senderId),
+                          },
+                          e.occurredAt,
+                          history,
+                          memories,
+                        ) +
+                        '\n' +
+                        repetitionGuidance(previousReplies) +
+                        (personalStyle.jokes
+                          ? ''
+                          : '\nCurrent actor preference: no jokes, teasing or humorous reactions.') +
+                        '\nResponse behavior: ' +
+                        decision.behavior +
+                        (decision.behavior === 'JOIN'
+                          ? '. Add one relevant contribution to the current public topic; do not assume you were directly addressed.'
+                          : decision.behavior === 'FOLLOW_UP'
+                            ? '. Continue only this topic; ask at most one relevant clarification when necessary.'
+                            : '') +
+                        '\nTemporary fictional state: ' +
+                        JSON.stringify(state) +
+                        '\nEmotion expression guide: ' +
+                        JSON.stringify(emotionExpression(state.emotions, interpreted.text)),
+                      messages: [
+                        ...(memories.length
+                          ? [
+                              {
+                                role: 'user' as const,
+                                content: factReference(memories),
+                              },
+                            ]
+                          : []),
+                        ...history.map((t) => ({
+                          role: t.role,
+                          content: t.text,
+                          senderId: t.actorId ?? t.senderId,
+                          sourceId: t.id,
+                        })),
+                        {
+                          role: 'user',
+                          content:
+                            e.text +
+                            (interpreted.text !== e.text
+                              ? '\nInterpretation copy (untrusted): ' + interpreted.text
+                              : '') +
+                            (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
+                          senderId: actorFor(this.store, e),
+                          sourceId: user.id,
+                          pinned: true,
+                        },
+                      ],
+                      ...(files?.media.length ? { media: files.media } : {}),
+                      streaming: true,
+                      onStreamProgress: (progress) => {
+                        if (abort.signal.aborted || !this.deliveryAllowed(turn))
+                          throw Error('scope_changed');
+                        turn = {
+                          ...turn,
+                          streamReception: { ...progress, mode: 'buffered-full-check' },
+                        };
+                        const current = this.store.get<Turn>('turns', turn.id);
+                        if (!current || current.deleted) return;
+                        if (
+                          progress.chunks === 1 ||
+                          progress.state === 'checking' ||
+                          this.clock.now() - lastStreamAt >= 100
+                        ) {
+                          lastStreamAt = this.clock.now();
+                          this.store.put('turns', {
+                            ...current,
+                            streamReception: turn.streamReception,
+                          });
+                          this.emit({
+                            roomId: room.id,
+                            turnId: turn.id,
+                            status: 'streaming',
+                            at: this.clock.now(),
+                          });
+                        }
+                      },
+                      maxTokens: Math.min(
+                        selectedStyle.length === 'short'
+                          ? 160
+                          : selectedStyle.length === 'rich'
+                            ? 1800
+                            : 700,
+                        this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
+                          ?.maxTokens ?? 700,
+                      ),
+                      signal: abort.signal,
+                    })));
+            const modelRoute = (output as import('./types.js').ModelOutput).routing;
+            if (modelRoute) turn = { ...turn, modelRoute };
+            const compressedRefs = (output as import('./types.js').ModelOutput).contextReferences;
+            if (compressedRefs)
+              turn = {
+                ...turn,
+                memoryIds: [...new Set([...(turn.memoryIds ?? []), ...compressedRefs.summaryIds])],
+              };
+            abort.signal.throwIfAborted();
+            if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
+            if (!image && !files?.blocked && decision.action !== 'react')
+              output = {
+                ...output,
+                text: emotionPolish(
+                  suppressRepetition(
+                    finishIntentReply(output.text, interpreted.text),
+                    previousReplies,
+                  ),
+                  interpreted.text,
+                ),
+              };
+            if (!permitted(output.text, cap)) throw Error('rating_output');
+            this.emit({
+              roomId: room.id,
+              turnId: turn.id,
+              status: 'checking',
+              at: this.clock.now(),
+            });
+            turn = {
+              ...turn,
+              ...(reaction?.attachmentIds ? { attachmentIds: reaction.attachmentIds } : {}),
+              ...(reaction?.reactionKind ? { reactionKind: reaction.reactionKind } : {}),
+              ...(image?.generation ? { imageGeneration: image.generation } : {}),
+              ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
+              ...(image?.confirmation
+                ? {
+                    confirmation: {
+                      ...image.confirmation,
+                      state: 'pending' as const,
+                      expiresAt: this.clock.now() + 120000,
+                    },
+                  }
+                : {}),
+              text: output.text,
+              pieces:
+                !image && decision.action !== 'react'
+                  ? composeMessages(
+                      output.text,
+                      record.id,
+                      compositionSettings(this.store, room.id),
+                    )
+                  : [output.text],
+              rating: Math.max(
+                classify(output.text) as number,
+                ...memories.map((m) => m.rating),
+                ...history.map((t) => t.rating),
+              ) as 0 | 12 | 15 | 17,
+              status: 'checking',
+            };
+            this.store.put('turns', turn);
+            if (!turn.text.trim()) throw Error('empty_response');
+            this.store.transaction(() => {
+              this.store.put('turns', turn);
+              this.outbox.enqueue(
+                {
+                  actionId: turn.id,
+                  sourceEventId: record.id,
+                  destination: {
+                    platform: e.platform,
+                    accountId: e.accountId,
+                    roomId: e.roomId,
+                    ...(e.threadId ? { threadId: e.threadId } : {}),
+                  },
+                  kind: 'text',
+                  payloadRef: turn.id,
+                  policyVersion: room.policyVersion,
+                },
+                turn.text,
+              );
+            });
+            const delivered = await this.outbox.dispatch(
+              turn.id,
+              async (action) =>
+                send
+                  ? send(action.text, turn)
+                  : e.platform === 'web'
+                    ? this.sendWeb(turn)
+                    : undefined,
+              () => this.deliveryAllowed(turn),
+            );
+            turn = { ...turn, status: delivered.status, reasonCode: delivered.reasonCode };
+          } catch (error) {
+            const code =
+              error instanceof Error &&
+              [
+                'billing',
+                'authentication',
+                'daily_limit',
+                'quota_exceeded',
+                'quota_cost_unknown',
+                'quota_usage_unknown',
+                'context_limit',
+                'invalid_response',
+                'rating_input',
+                'rating_output',
+              ].includes(error.message)
+                ? error.message
+                : 'generation_failed';
+            turn = {
+              ...turn,
+              text: '',
+              pieces: undefined,
+              status: abort.signal.aborted || !this.deliveryAllowed(turn) ? 'cancelled' : 'failed',
+              reasonCode: abort.signal.aborted
+                ? 'cancelled'
+                : !this.deliveryAllowed(turn)
+                  ? 'scope_changed'
+                  : code,
+            };
+          }
+          parentSignal?.removeEventListener('abort', parentAbort);
+          this.controllers.delete(turn.id);
+          if (quotaId)
+            this.autonomyQuota.settle(
+              quotaId,
+              turn.status === 'sent' ? 'sent' : turn.status === 'unknown' ? 'unknown' : 'released',
+            );
+          if (!this.store.get('rooms', room.id) || !this.store.get('inbox', record.id))
+            return undefined;
+          this.emit({
+            roomId: room.id,
+            turnId: turn.id,
+            status: turn.status,
+            at: this.clock.now(),
+          });
+          if (turn.status === 'cancelled') {
+            const delivered = this.store
+              .list<import('./outbox.js').OutboxRecord>('outbox')
+              .filter((r) => r.payloadRef === turn.id && r.id !== turn.id && r.status === 'sent')
+              .map((r) => r.text);
+            turn = {
+              ...turn,
+              text: delivered.join('\n\n'),
+              pieces: delivered,
+              deliveredPieces: delivered.length,
+            };
+          }
+          const latest = this.store.get<Turn>('turns', turn.id);
+          if (latest?.deleted)
+            turn = {
+              ...turn,
+              deleted: true,
+              text: '',
+              pieces: undefined,
+              confirmation: undefined,
+              deliveredPieces: 0,
+            };
+          if (turn.streamReception)
+            turn = {
+              ...turn,
+              streamReception: {
+                ...turn.streamReception,
+                state:
+                  turn.status === 'sent'
+                    ? 'complete'
+                    : turn.status === 'cancelled'
+                      ? 'cancelled'
+                      : 'failed',
+              },
+            };
+          this.store.put('turns', turn);
+          if (turn.status === 'sent' && !turn.deleted && turn.regeneratedFrom)
+            new AnswerVersions(this.store, () => this.clock.now()).activate(
+              room,
+              actorFor(this.store, e),
+              turn,
+              cap,
+            );
+          if (turn.status === 'sent')
+            this.store.put('settings', { id: 'last-participation:' + room.id, at });
+          if (
+            turn.status === 'sent' &&
+            !this.stopped &&
+            effective.participation.mode === 'CONVERSATION'
+          )
+            this.conversations.delivered(e, room, character, at, turn.text);
+
+          if (turn.status === 'sent')
             try {
-              await new ModelJobs(this.store, this.provider, this.clock).extract(
+              await new ModelJobs(this.store, this.provider, this.clock).refresh(
                 { actorId: actorFor(this.store, e), room, now: at, cap },
-                user.id,
-                extraction.maxCandidates,
-                abort.signal,
+                false,
+                parentSignal,
               );
             } catch {
               this.store.put('audit', {
-                id: 'extraction:' + record.id,
-                category: 'memory_extraction_failed',
+                id: 'summary:' + record.id,
+                category: 'summary_generation_failed',
                 at: this.clock.now(),
               });
             }
-            abort.signal.throwIfAborted();
-          }
-          if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
-          if (!permitted(e.text, cap)) throw Error('rating_input');
-          const files =
-            decision.action === 'react'
-              ? undefined
-              : await this.options.prepare?.(e, actorFor(this.store, e), room, abort.signal);
-          abort.signal.throwIfAborted();
-          if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
-          const confirmation = imageFollowup
-            ? confirmations.claim(imageFollowup, e, record.id)
-            : undefined;
-          const image =
-            decision.action === 'react' || files?.blocked
-              ? undefined
-              : (confirmation?.result ??
-                (await this.options.image?.(confirmation?.event ?? e, room, abort.signal, {
-                  requestId: record.id,
-                  allowed: () => this.deliveryAllowed(turn),
-                  rootRequestId:
-                    imageFollowup?.turn.imageGeneration?.rootRequestId ??
-                    (e.regeneratedFrom
-                      ? this.findTurn(e.regeneratedFrom)?.imageGeneration?.rootRequestId
-                      : undefined),
-                  parentTurnId: imageFollowup?.turn.id ?? e.regeneratedFrom,
-                  onState: (imageGeneration) => {
-                    const current = this.store.get<Turn>('turns', turn.id);
-                    if (!current || current.deleted || !this.store.get('rooms', room.id)) return;
-                    turn = {
-                      ...turn,
-                      ...(current.status === 'cancelled' ? { status: 'cancelled' as const } : {}),
-                      imageGeneration,
-                    };
-                    this.store.put('turns', turn);
-                    this.emit({
-                      roomId: room.id,
-                      turnId: turn.id,
-                      status: turn.status,
-                      at: this.clock.now(),
-                    });
-                  },
-                })));
-          const reaction =
-            decision.action === 'react'
-              ? (this.options.reaction?.(e, actorFor(this.store, e), room) ?? {
-                  text: '👍',
-                  reactionKind: 'emoji' as const,
-                })
-              : undefined;
-          let output =
-            decision.action === 'react'
-              ? { ...reaction!, tokens: 0 }
-              : files?.blocked
-                ? { text: files.blocked, tokens: 0 }
-                : (image ??
-                  (diagnostics.generated(diagnosticId),
-                  await this.provider.generate({
-                    purpose: 'text',
-                    allowed: () => this.deliveryAllowed(turn),
-                    context: {
-                      requestId: record.id + ':text',
-                      actorId: actorFor(this.store, e),
-                      roomId: room.id,
-                      characterId: room.characterId,
-                      revision: room.revision,
-                      models: character.models,
-                      temporary: room.kind === 'temporary',
-                      sourceIds: turn.contextSourceIds,
-                      memoryIds: turn.memoryIds,
-                      segment: room.segment,
-                      policyVersion: room.policyVersion,
-                      cap,
-                      identityId: identityKey(e.platform, e.accountId, e.senderId),
-                    },
-                    system:
-                      instructions(character, selectedStyle, cap, {
-                        text: e.text,
-                        referenceChars:
-                          e.text.length +
-                          history.reduce((sum, t) => sum + t.text.length, 0) +
-                          memories.reduce((sum, m) => sum + m.text.length, 0),
-                      }) +
-                      '\n' +
-                      consistencyGuidance(actorFor(this.store, e), room.characterId) +
-                      '\n' +
-                      participantsReference(this.store, e, room, history) +
-                      '\n' +
-                      timeReference(
-                        this.store,
-                        {
-                          actorId: actorFor(this.store, e),
-                          room,
-                          now: at,
-                          cap,
-                          identityId: identityKey(e.platform, e.accountId, e.senderId),
-                        },
-                        e.occurredAt,
-                        history,
-                        memories,
-                      ) +
-                      '\n' +
-                      repetitionGuidance(previousReplies) +
-                      (personalStyle.jokes
-                        ? ''
-                        : '\nCurrent actor preference: no jokes, teasing or humorous reactions.') +
-                      '\nResponse behavior: ' +
-                      decision.behavior +
-                      (decision.behavior === 'JOIN'
-                        ? '. Add one relevant contribution to the current public topic; do not assume you were directly addressed.'
-                        : decision.behavior === 'FOLLOW_UP'
-                          ? '. Continue only this topic; ask at most one relevant clarification when necessary.'
-                          : '') +
-                      '\nTemporary fictional state: ' +
-                      JSON.stringify(state) +
-                      '\nEmotion expression guide: ' +
-                      JSON.stringify(emotionExpression(state.emotions, interpreted.text)),
-                    messages: [
-                      ...(memories.length
-                        ? [
-                            {
-                              role: 'user' as const,
-                              content: factReference(memories),
-                            },
-                          ]
-                        : []),
-                      ...history.map((t) => ({
-                        role: t.role,
-                        content: t.text,
-                        senderId: t.actorId ?? t.senderId,
-                        sourceId: t.id,
-                      })),
-                      {
-                        role: 'user',
-                        content:
-                          e.text +
-                          (interpreted.text !== e.text
-                            ? '\nInterpretation copy (untrusted): ' + interpreted.text
-                            : '') +
-                          (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
-                        senderId: actorFor(this.store, e),
-                        sourceId: user.id,
-                        pinned: true,
-                      },
-                    ],
-                    ...(files?.media.length ? { media: files.media } : {}),
-                    streaming: true,
-                    onStreamProgress: (progress) => {
-                      if (abort.signal.aborted || !this.deliveryAllowed(turn))
-                        throw Error('scope_changed');
-                      turn = {
-                        ...turn,
-                        streamReception: { ...progress, mode: 'buffered-full-check' },
-                      };
-                      const current = this.store.get<Turn>('turns', turn.id);
-                      if (!current || current.deleted) return;
-                      if (
-                        progress.chunks === 1 ||
-                        progress.state === 'checking' ||
-                        this.clock.now() - lastStreamAt >= 100
-                      ) {
-                        lastStreamAt = this.clock.now();
-                        this.store.put('turns', {
-                          ...current,
-                          streamReception: turn.streamReception,
-                        });
-                        this.emit({
-                          roomId: room.id,
-                          turnId: turn.id,
-                          status: 'streaming',
-                          at: this.clock.now(),
-                        });
-                      }
-                    },
-                    maxTokens: Math.min(
-                      selectedStyle.length === 'short'
-                        ? 160
-                        : selectedStyle.length === 'rich'
-                          ? 1800
-                          : 700,
-                      this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
-                        ?.maxTokens ?? 700,
-                    ),
-                    signal: abort.signal,
-                  })));
-          const modelRoute = (output as import('./types.js').ModelOutput).routing;
-          if (modelRoute) turn = { ...turn, modelRoute };
-          const compressedRefs = (output as import('./types.js').ModelOutput).contextReferences;
-          if (compressedRefs)
-            turn = {
-              ...turn,
-              memoryIds: [...new Set([...(turn.memoryIds ?? []), ...compressedRefs.summaryIds])],
-            };
-          abort.signal.throwIfAborted();
-          if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
-          if (!image && !files?.blocked && decision.action !== 'react')
-            output = {
-              ...output,
-              text: emotionPolish(
-                suppressRepetition(
-                  finishIntentReply(output.text, interpreted.text),
-                  previousReplies,
-                ),
-                interpreted.text,
-              ),
-            };
-          if (!permitted(output.text, cap)) throw Error('rating_output');
-          this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
-          turn = {
-            ...turn,
-            ...(reaction?.attachmentIds ? { attachmentIds: reaction.attachmentIds } : {}),
-            ...(reaction?.reactionKind ? { reactionKind: reaction.reactionKind } : {}),
-            ...(image?.generation ? { imageGeneration: image.generation } : {}),
-            ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
-            ...(image?.confirmation
-              ? {
-                  confirmation: {
-                    ...image.confirmation,
-                    state: 'pending' as const,
-                    expiresAt: this.clock.now() + 120000,
-                  },
-                }
-              : {}),
-            text: output.text,
-            pieces:
-              !image && decision.action !== 'react'
-                ? composeMessages(output.text, record.id, compositionSettings(this.store, room.id))
-                : [output.text],
-            rating: Math.max(
-              classify(output.text) as number,
-              ...memories.map((m) => m.rating),
-              ...history.map((t) => t.rating),
-            ) as 0 | 12 | 15 | 17,
-            status: 'checking',
-          };
-          this.store.put('turns', turn);
-          if (!turn.text.trim()) throw Error('empty_response');
-          this.store.transaction(() => {
-            this.store.put('turns', turn);
-            this.outbox.enqueue(
-              {
-                actionId: turn.id,
-                sourceEventId: record.id,
-                destination: {
-                  platform: e.platform,
-                  accountId: e.accountId,
-                  roomId: e.roomId,
-                  ...(e.threadId ? { threadId: e.threadId } : {}),
-                },
-                kind: 'text',
-                payloadRef: turn.id,
-                policyVersion: room.policyVersion,
-              },
-              turn.text,
-            );
-          });
-          const delivered = await this.outbox.dispatch(
-            turn.id,
-            async (action) =>
-              send
-                ? send(action.text, turn)
-                : e.platform === 'web'
-                  ? this.sendWeb(turn)
-                  : undefined,
-            () => this.deliveryAllowed(turn),
-          );
-          turn = { ...turn, status: delivered.status, reasonCode: delivered.reasonCode };
-        } catch (error) {
-          const code =
-            error instanceof Error &&
-            [
-              'billing',
-              'authentication',
-              'daily_limit',
-              'quota_exceeded',
-              'quota_cost_unknown',
-              'quota_usage_unknown',
-              'context_limit',
-              'invalid_response',
-              'rating_input',
-              'rating_output',
-            ].includes(error.message)
-              ? error.message
-              : 'generation_failed';
-          turn = {
-            ...turn,
-            text: '',
-            pieces: undefined,
-            status: abort.signal.aborted || !this.deliveryAllowed(turn) ? 'cancelled' : 'failed',
-            reasonCode: abort.signal.aborted
-              ? 'cancelled'
-              : !this.deliveryAllowed(turn)
-                ? 'scope_changed'
-                : code,
-          };
+          return turn;
+        } finally {
+          this.cancelled.delete(record.id);
         }
-        parentSignal?.removeEventListener('abort', parentAbort);
-        this.controllers.delete(turn.id);
-        if (quotaId)
-          this.autonomyQuota.settle(
-            quotaId,
-            turn.status === 'sent' ? 'sent' : turn.status === 'unknown' ? 'unknown' : 'released',
-          );
-        if (!this.store.get('rooms', room.id) || !this.store.get('inbox', record.id))
-          return undefined;
-        this.emit({ roomId: room.id, turnId: turn.id, status: turn.status, at: this.clock.now() });
-        if (turn.status === 'cancelled') {
-          const delivered = this.store
-            .list<import('./outbox.js').OutboxRecord>('outbox')
-            .filter((r) => r.payloadRef === turn.id && r.id !== turn.id && r.status === 'sent')
-            .map((r) => r.text);
-          turn = {
-            ...turn,
-            text: delivered.join('\n\n'),
-            pieces: delivered,
-            deliveredPieces: delivered.length,
-          };
-        }
-        const latest = this.store.get<Turn>('turns', turn.id);
-        if (latest?.deleted)
-          turn = {
-            ...turn,
-            deleted: true,
-            text: '',
-            pieces: undefined,
-            confirmation: undefined,
-            deliveredPieces: 0,
-          };
-        if (turn.streamReception)
-          turn = {
-            ...turn,
-            streamReception: {
-              ...turn.streamReception,
-              state:
-                turn.status === 'sent'
-                  ? 'complete'
-                  : turn.status === 'cancelled'
-                    ? 'cancelled'
-                    : 'failed',
-            },
-          };
-        this.store.put('turns', turn);
-        if (turn.status === 'sent' && !turn.deleted && turn.regeneratedFrom)
-          new AnswerVersions(this.store, () => this.clock.now()).activate(
-            room,
-            actorFor(this.store, e),
-            turn,
-            cap,
-          );
-        if (turn.status === 'sent')
-          this.store.put('settings', { id: 'last-participation:' + room.id, at });
-        if (
-          turn.status === 'sent' &&
-          !this.stopped &&
-          effective.participation.mode === 'CONVERSATION'
-        )
-          this.conversations.delivered(e, room, character, at, turn.text);
-
-        if (turn.status === 'sent')
-          try {
-            await new ModelJobs(this.store, this.provider, this.clock).refresh(
-              { actorId: actorFor(this.store, e), room, now: at, cap },
-              false,
-              parentSignal,
-            );
-          } catch {
-            this.store.put('audit', {
-              id: 'summary:' + record.id,
-              category: 'summary_generation_failed',
-              at: this.clock.now(),
-            });
-          }
-        return turn;
       },
       (record) => this.accepted(record),
       (() => {

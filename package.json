@@ -29,7 +29,8 @@
     "evaluate:search": "node dist/scripts/evaluate-search.js",
     "test:baseline": "node scripts/regression-baseline.mjs",
     "evaluate:participation": "node dist/scripts/evaluate-participation.js",
-    "test:load": "node dist/scripts/load-rehearsal.js"
+    "test:load": "node dist/scripts/load-rehearsal.js",
+    "test:soak": "node --expose-gc dist/scripts/soak.js"
   },
   "dependencies": {
     "express": "^5.2.1",

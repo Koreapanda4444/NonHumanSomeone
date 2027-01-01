@@ -10,25 +10,57 @@ export class BurstBuffer {
     {
       events: IncomingEvent[];
       cancel: () => void;
+      flush: () => void;
       waiters: { resolve: (v: IncomingEvent | undefined) => void }[];
     }
   >();
-  private seen = new Set<string>();
+  private seen = new Map<string, number>();
+  private pendingIds = new Set<string>();
+  private prune() {
+    const now = Date.now();
+    for (const [id, expires] of this.seen) if (expires <= now) this.seen.delete(id);
+    while (this.seen.size > 4096) this.seen.delete(this.seen.keys().next().value!);
+  }
+  stats() {
+    this.prune();
+    return {
+      groups: this.groups.size,
+      pendingIds: this.pendingIds.size,
+      recentIds: this.seen.size,
+      timers: this.groups.size,
+    };
+  }
   constructor(
     private delay = 1500,
     private schedule: Timer = timer,
   ) {}
   push(e: IncomingEvent): Promise<IncomingEvent | undefined> {
-    if (this.seen.has(eventKey(e))) return Promise.resolve(undefined);
-    this.seen.add(eventKey(e));
+    this.prune();
+    if (this.pendingIds.has(eventKey(e)) || this.seen.has(eventKey(e)))
+      return Promise.resolve(undefined);
+    this.pendingIds.add(eventKey(e));
     const key = JSON.stringify([roomKey(e), e.senderId, e.replyTo ?? '']);
     return new Promise((resolve) => {
-      const g = this.groups.get(key) ?? { events: [], cancel: () => {}, waiters: [] };
+      if (!this.groups.has(key) && this.groups.size >= 1024)
+        this.groups.values().next().value!.flush();
+      const g = this.groups.get(key) ?? {
+        events: [],
+        cancel: () => {},
+        flush: () => {},
+        waiters: [],
+      };
       g.cancel();
       g.events.push(e);
       g.waiters.push({ resolve });
-      g.cancel = this.schedule(this.delay, () => {
+      g.flush = () => {
+        if (this.groups.get(key) !== g) return;
+        g.cancel();
         this.groups.delete(key);
+        for (const original of g.events) {
+          this.pendingIds.delete(eventKey(original));
+          this.seen.set(eventKey(original), Date.now() + 60000);
+        }
+        this.prune();
         const merged = {
           ...g.events[0]!,
           mentioned: g.events.some((event) => event.mentioned),
@@ -56,8 +88,10 @@ export class BurstBuffer {
           ].slice(0, 6),
         };
         g.waiters.forEach((w, i) => w.resolve(i === 0 ? merged : undefined));
-      });
+      };
       this.groups.set(key, g);
+      if (g.events.length >= 20) g.flush();
+      else g.cancel = this.schedule(this.delay, g.flush);
     });
   }
   cancel() {
@@ -67,5 +101,6 @@ export class BurstBuffer {
     }
     this.groups.clear();
     this.seen.clear();
+    this.pendingIds.clear();
   }
 }
