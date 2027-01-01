@@ -1,3 +1,4 @@
+import { compatibleConnectionSchema } from '../../../packages/core/src/compatible-models.js';
 import { ollamaConnectionSchema } from '../../../packages/core/src/local-models.js';
 import { ModelCatalog } from '../../../packages/core/src/models.js';
 import { configuredEmbedding } from './embedding-runtime.js';
@@ -65,6 +66,19 @@ export async function start() {
           endpoint: config.OLLAMA_ENDPOINT,
           model: process.env.OLLAMA_MODEL || undefined,
           vision: config.provider === 'ollama' ? config.vision : false,
+        }),
+      });
+    if (
+      config.COMPATIBLE_ENDPOINT &&
+      process.env.COMPATIBLE_MODEL &&
+      !store.get('settings', 'compatible-connection')
+    )
+      store.put('settings', {
+        id: 'compatible-connection',
+        value: compatibleConnectionSchema.parse({
+          endpoint: config.COMPATIBLE_ENDPOINT,
+          model: process.env.COMPATIBLE_MODEL,
+          stream: config.compatibleStream,
         }),
       });
     const engine = new Engine(

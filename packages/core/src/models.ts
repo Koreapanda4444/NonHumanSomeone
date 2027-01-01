@@ -101,7 +101,7 @@ export class ModelCatalog {
         family: 'text',
         tasks: ['text', 'classification', 'summary', 'extraction'],
         vision: provider.supportsVision === true,
-        stream: false,
+        stream: provider.supportsStreaming === true,
       },
       true,
     );

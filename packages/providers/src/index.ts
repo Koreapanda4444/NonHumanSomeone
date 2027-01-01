@@ -1,3 +1,8 @@
+import { CompatibleProvider } from './compatible.js';
+import {
+  compatibleConnection,
+  compatibleConnectionSchema,
+} from '../../core/src/compatible-models.js';
 import { OllamaProvider } from './ollama.js';
 import { ollamaConnection, ollamaConnectionSchema } from '../../core/src/local-models.js';
 import type { Repository } from '../../core/src/ports.js';
@@ -9,7 +14,9 @@ import { OpenRouterProvider } from './openrouter.js';
 import type { Fetch } from './http.js';
 export function createProvider(
   config: {
-    provider: 'mock' | 'openai' | 'gemini' | 'openrouter' | 'ollama';
+    provider: 'mock' | 'openai' | 'gemini' | 'openrouter' | 'ollama' | 'openai-compatible';
+    compatibleEndpoint?: string;
+    compatibleStream?: boolean;
     ollamaEndpoint?: string;
     apiKey?: string;
     model: string;
@@ -19,6 +26,17 @@ export function createProvider(
   store?: Repository,
 ): TextProvider {
   if (config.provider === 'mock') return new MockProvider();
+  if (config.provider === 'openai-compatible')
+    return new CompatibleProvider(
+      compatibleConnectionSchema.parse({
+        endpoint: config.compatibleEndpoint,
+        model: config.model,
+        stream: config.compatibleStream ?? false,
+      }),
+      config.apiKey,
+      transport,
+      store ? () => compatibleConnection(store) : undefined,
+    );
   if (config.provider === 'ollama')
     return new OllamaProvider(
       ollamaConnectionSchema.parse({

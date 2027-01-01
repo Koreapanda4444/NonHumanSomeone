@@ -101,14 +101,21 @@ export interface ModelInput {
   signal?: AbortSignal;
   media?: { mime: string; data: string }[];
 }
+export interface ModelChunk {
+  sequence: number;
+  text: string;
+}
 export interface ModelOutput {
   text: string;
   tokens: number;
   incomplete?: boolean;
+  streamed?: boolean;
 }
 export interface TextProvider {
   name: string;
   modelId?: string;
   supportsVision?: boolean;
+  supportsStreaming?: boolean;
+  stream?(input: ModelInput): AsyncGenerator<ModelChunk, ModelOutput>;
   generate(input: ModelInput): Promise<ModelOutput>;
 }

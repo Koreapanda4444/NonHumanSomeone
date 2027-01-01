@@ -29,6 +29,11 @@ export async function post(
       : AbortSignal.timeout(30000),
     redirect: 'error',
   });
+  await checkProviderResponse(response);
+  return response.json() as Promise<unknown>;
+}
+
+export async function checkProviderResponse(response: Response) {
   if (!response.ok) {
     let quota = false;
     try {
@@ -48,5 +53,4 @@ export async function post(
       response.status,
     );
   }
-  return response.json() as Promise<unknown>;
 }

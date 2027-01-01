@@ -15,6 +15,9 @@ export interface Usage {
 export const incomplete = incompleteKorean;
 export class GovernedProvider implements TextProvider {
   readonly name: string;
+  get supportsStreaming() {
+    return this.provider.supportsStreaming === true;
+  }
   get supportsVision() {
     return this.provider.supportsVision === true;
   }

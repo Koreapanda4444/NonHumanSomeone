@@ -1,4 +1,8 @@
 import {
+  compatibleConnection,
+  compatibleConnectionSchema,
+} from '../../../packages/core/src/compatible-models.js';
+import {
   ollamaConnection,
   ollamaConnectionSchema,
 } from '../../../packages/core/src/local-models.js';
@@ -26,6 +30,26 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/models/compatible', owner, (_req, res) =>
+    res.json({
+      configuration: compatibleConnection(store) ?? null,
+      supported: { text: true, stream: true, vision: false, images: false, speech: false },
+    }),
+  );
+  app.put('/api/v1/admin/models/compatible', owner, (req, res) => {
+    const value = compatibleConnectionSchema.parse(req.body);
+    store.put('settings', { id: 'compatible-connection', value });
+    new ModelCatalog(store).put({
+      id: 'compatible-selected',
+      provider: 'openai-compatible',
+      modelId: value.model,
+      family: 'text',
+      tasks: ['text', 'classification', 'summary', 'extraction'],
+      stream: value.stream,
+    });
+    permissionChange(store);
+    res.json(value);
+  });
   app.get('/api/v1/admin/models/ollama', owner, (_req, res) => res.json(ollamaConnection(store)));
   app.post(
     '/api/v1/admin/models/ollama/status',
