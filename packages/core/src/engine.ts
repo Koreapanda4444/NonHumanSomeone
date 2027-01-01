@@ -1,3 +1,4 @@
+import { timeReference } from './time-context.js';
 import { MemoryIndex } from './embeddings.js';
 import { participantsReference } from './participants.js';
 import { InteractionHistory } from './interaction-history.js';
@@ -887,6 +888,20 @@ export class Engine {
                     consistencyGuidance(actorFor(this.store, e), room.characterId) +
                     '\n' +
                     participantsReference(this.store, e, room, history) +
+                    '\n' +
+                    timeReference(
+                      this.store,
+                      {
+                        actorId: actorFor(this.store, e),
+                        room,
+                        now: at,
+                        cap,
+                        identityId: identityKey(e.platform, e.accountId, e.senderId),
+                      },
+                      e.occurredAt,
+                      history,
+                      memories,
+                    ) +
                     '\n' +
                     repetitionGuidance(previousReplies) +
                     (personalStyle.jokes

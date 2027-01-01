@@ -382,6 +382,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         sourceIds: z.array(z.string()).min(1),
         explicit: z.boolean().default(false),
         memoryType: memoryTypeSchema.optional(),
+        eventAt: z.number().finite().optional(),
         expiresAt: z.number().finite().optional(),
         keywords: z.array(z.string().max(50)).max(30).default([]),
       })
@@ -396,7 +397,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
           input.sourceIds,
           input.explicit,
           input.keywords,
-          { type: input.memoryType, expiresAt: input.expiresAt },
+          { type: input.memoryType, expiresAt: input.expiresAt, eventAt: input.eventAt },
         ),
       );
   });

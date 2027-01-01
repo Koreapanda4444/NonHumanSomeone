@@ -11,6 +11,7 @@ export interface Memory extends ScopedRecord {
   confidence?: number;
   confidenceReason?: string;
   confirmedAt?: number;
+  eventAt?: number;
   memoryType?: MemoryType;
   extraction?: 'explicit' | 'candidate';
   text: string;
@@ -31,7 +32,7 @@ export class MemoryService {
     sourceIds: string[],
     explicit = false,
     keywords: string[] = [],
-    metadata: { type?: MemoryType; expiresAt?: number } = {},
+    metadata: { type?: MemoryType; expiresAt?: number; eventAt?: number } = {},
   ) {
     const memoryTypeValue = memoryTypeSchema.parse(metadata.type ?? 'fact');
     const expiresAt =
@@ -70,6 +71,16 @@ export class MemoryService {
       rating: classify(text) as 0 | 12 | 15 | 17,
       expiresAt,
       memoryType: memoryTypeValue,
+      ...(metadata.eventAt === undefined
+        ? {}
+        : {
+            eventAt: z
+              .number()
+              .finite()
+              .min(-8640000000000000)
+              .max(8640000000000000)
+              .parse(metadata.eventAt),
+          }),
       importance: 50,
       confidence: explicit ? 90 : 40,
       confidenceReason: explicit ? 'explicit_own_statement' : 'unreviewed_candidate',
