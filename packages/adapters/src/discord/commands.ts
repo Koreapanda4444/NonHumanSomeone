@@ -1,3 +1,4 @@
+import { commandHelp, commandSpecs } from './command-spec.js';
 import { ConversationPreferences } from '../../../core/src/conversation-preferences.js';
 import { effectiveSettings } from '../../../core/src/effective-settings.js';
 import {
@@ -52,6 +53,7 @@ export class DiscordCommands {
     return result;
   }
   private async run(input: DiscordInput, command: Command) {
+    if (!commandSpecs.some((item) => item.name === command.name)) return commandHelp(command.name);
     const { store } = this.engine;
     const guildSettings = new DiscordSettings(store);
     const event = discordEvent(input, this.engine.clock.now()),
@@ -76,8 +78,7 @@ export class DiscordCommands {
       return this.voice
         ? this.voice.command(input, command.args, admin)
         : '음성 기능이 설정되지 않았어.';
-    if (command.name === 'help')
-      return '!preference status|reset|address|speech|jokes|length · !status · !participation on|off|inherit [room|guild|global] · !mode [OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit] · !mode server MODE · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+    if (command.name === 'help') return commandHelp(arg);
     if (command.name === 'preference') {
       const prefs = new ConversationPreferences(store);
       if (!arg || arg === 'status')
