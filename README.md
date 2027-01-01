@@ -2,7 +2,7 @@
 
 **Non-Human Someone (NHS)**는 소유자와 초대된 사용자를 위한 자체 호스팅 AI 캐릭터 대화 앱이다. 공통 **NHS Engine**을 Web·Discord·Instagram 어댑터가 사용하며, 기본 캐릭터는 가상의 인물 **희수**다. MIT 라이선스로 제공한다.
 
-Web에서는 개인·그룹·임시 대화, 캐릭터 편집과 버전 관리, 출처가 있는 기억의 승인·정정·삭제, 계정 연결과 항목별 공유, 동의한 예약 알림을 관리한다. 텍스트 공급자는 OpenAI·Gemini·OpenRouter 중 직접 선택한다. 이미지와 음성은 별도 설정하며 기본값은 꺼짐이다.
+Web에서는 개인·그룹·임시 대화, 캐릭터 편집과 버전 관리, 출처가 있는 기억의 승인·정정·삭제, 계정 연결과 항목별 공유, 동의한 예약 알림을 관리한다. 텍스트 공급자는 OpenAI·Gemini·OpenRouter·설치된 Ollama·독립 OpenAI 호환 엔드포인트 중 직접 선택한다. 이미지와 음성은 별도 설정하며 기본값은 꺼짐이다.
 
 ## 빠른 실행
 
@@ -28,7 +28,8 @@ npm start
 - [모델 공급자 계약](docs/providers.md) · [표현 범위와 제한](docs/content.md)
 - [개인 서버 실행·전환·복귀](ops/self-hosting.md)
 - [Discord](ops/discord.md) · [Instagram](ops/instagram.md) · [이미지·음성](ops/voice.md)
-- [선택형 기록 이전](ops/migration.md) · [백업과 삭제 이력 복구](ops/backup-restore.md)
+- [설정·모델·참여 모드·문제 해결](ops/configuration.md) · [백업과 삭제 이력 복구](ops/backup-restore.md)
+- [무발송 점검과 실계정 검증 절차](ops/integration-checks.md)
 - [검증 명령과 실연동 점검 범위](docs/testing.md) · [변경 기록](CHANGELOG.md)
 
 운영용 Web과 관리자 API는 기본 로컬 주소 또는 사설 접근으로 사용한다. Instagram을 위한 공개 경로는 webhook과 만료되는 단일 미디어 링크만 제공한다. 기존 운영 서버나 봇을 자동으로 변경하지 않는다. 새 봇 토큰과 기존 토큰의 동시 사용을 피하고 전환 순서를 직접 확인한다.
@@ -55,9 +56,13 @@ npm run build
 npx playwright install --with-deps chromium
 npm run test:web
 npm run instagram:check
+npm run integration:check
+npm run test:baseline
 npm run cutover:rehearse
 ```
 
 검증은 실제 계정이나 운영 데이터를 필요로 하지 않는다. GitHub Actions는 lint·테스트·빌드·브라우저 검증을 실행한다. 이미 설치된 Chromium을 사용할 때는 `CHROMIUM_PATH`를 지정할 수 있다.
 
 코드는 `apps/`, `packages/`, `characters/`, 합성 시험은 `tests/`에 있다. `.env`, `.data`, 인증 정보, 개인 대화, 내부 기획서와 개발 보고서는 공개 저장소에 포함하지 않는다. 빌드 산출물은 `npm run build`로 재생성한다.
+
+새 일반 Discord 채널의 기본 모드는 CONVERSATION, 허용 DM은 ALWAYS다. OFF·MENTION·CONVERSATION·AUTO·ALWAYS를 방별로 선택하고 이름·별명을 호출어로 사용하지 않는다. 설정이 없는 기존 방은 LEGACY 동작을 보존한다. 개인별 선호와 기억은 캐릭터·플랫폼·수신 계정·방의 범위로 구분한다. 계정 연결만으로 기억이 공유되지 않는다. 실제 계정 점검과 운영 배포는 별도 작업이다.
