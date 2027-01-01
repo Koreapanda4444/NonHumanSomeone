@@ -11,6 +11,14 @@ import { param, roomAccess } from './rooms.js';
 import { ParticipationPreferences } from '../../../packages/core/src/participation-preferences.js';
 import type { Session } from './auth.js';
 export function registerDevices(app: Express, deps: AppDependencies) {
+  app.get('/api/v1/rooms/:id/conversation/history', (req, res) => {
+    const room = roomAccess(deps, req);
+    res.json(deps.engine.interactionHistory(req.user!.id, room.id));
+  });
+  app.delete('/api/v1/rooms/:id/conversation/history', (req, res) => {
+    const room = roomAccess(deps, req);
+    res.json(deps.engine.interactionHistory(req.user!.id, room.id, true));
+  });
   const conversational = new ConversationPreferences(deps.store);
   app.get('/api/v1/rooms/:id/conversation/preference', (req, res) =>
     res.json(conversational.snapshot(req.user!.id, roomAccess(deps, req))),

@@ -1,3 +1,4 @@
+import { InteractionHistory } from './interaction-history.js';
 import { ConversationPreferences } from './conversation-preferences.js';
 import { emotionExpression, emotionStyle, emotionPolish } from './emotion-expression.js';
 import { deliveryGap } from './delivery-timing.js';
@@ -303,6 +304,13 @@ export class Engine {
       });
     }
   }
+  interactionHistory(actorId: string, roomId: string, clear = false) {
+    const worker = this.temporary.get(roomId) ?? this,
+      room = worker.store.get<Room>('rooms', roomId);
+    if (!room || !isMember(worker.store, roomId, actorId)) throw Error('Forbidden room');
+    const history = new InteractionHistory(worker.store);
+    return clear ? history.clear(actorId, room) : history.read(actorId, room);
+  }
   readState(roomId: string) {
     const worker = this.temporary.get(roomId) ?? this,
       room = worker.store.get<Room>('rooms', roomId);
@@ -486,7 +494,7 @@ export class Engine {
       }
       for (const table of ['settings', 'characters', 'character_revisions', 'members'] as const) {
         const runtime = (id: string) =>
-          /^(?:sequence:|state-event:|last-participation:|autonomy-reservation:|autonomy-classifier-call:|participation-decision:)/u.test(
+          /^(?:sequence:|state-event:|actor-interaction|last-participation:|autonomy-reservation:|autonomy-classifier-call:|participation-decision:)/u.test(
             id,
           );
         for (const row of engine.store.list(table))
@@ -702,6 +710,15 @@ export class Engine {
           this.emit({ roomId: room.id, turnId: record.id + ':assistant', status: 'ignored', at });
           return undefined;
         }
+        if (user.status === 'sent' && !e.regeneratedFrom)
+          new InteractionHistory(this.store).record(
+            actorFor(this.store, e),
+            room,
+            record.id,
+            at,
+            interpreted.text,
+            [character.id, character.name, ...character.aliases],
+          );
         const memories = new MemoryService(this.store).search(
           {
             actorId: actorFor(this.store, e),
