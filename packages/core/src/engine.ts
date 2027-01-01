@@ -1,3 +1,4 @@
+import { ConversationPreferences } from './conversation-preferences.js';
 import { emotionExpression, emotionStyle, emotionPolish } from './emotion-expression.js';
 import { deliveryGap } from './delivery-timing.js';
 import { DeliveryCancelled } from './outbox.js';
@@ -546,7 +547,18 @@ export class Engine {
           'settings',
           'room-behavior:' + room.id,
         );
-        const effective = effectiveSettings(this.store, room, character);
+        const baseEffective = effectiveSettings(this.store, room, character);
+        const personalStyle = new ConversationPreferences(this.store).resolve(
+          actorFor(this.store, e),
+          room,
+          baseEffective.style,
+          e.conversation,
+        );
+        const effective = {
+          ...baseEffective,
+          style: personalStyle.style,
+          explicitLength: baseEffective.explicitLength || personalStyle.explicitLength,
+        };
         let autoDecision: import('./types.js').Decision | undefined;
         if (
           effective.enabled &&
@@ -791,6 +803,9 @@ export class Engine {
                     consistencyGuidance(actorFor(this.store, e), room.characterId) +
                     '\n' +
                     repetitionGuidance(previousReplies) +
+                    (personalStyle.jokes
+                      ? ''
+                      : '\nCurrent actor preference: no jokes, teasing or humorous reactions.') +
                     '\nResponse behavior: ' +
                     decision.behavior +
                     (decision.behavior === 'JOIN'

@@ -1,3 +1,4 @@
+import { conversationPreferenceSchema } from './conversation-preferences.js';
 import { z } from 'zod';
 export const platformSchema = z.enum(['web', 'discord', 'instagram']);
 export type Platform = z.infer<typeof platformSchema>;
@@ -13,6 +14,7 @@ export const incomingSchema = z
     senderId: z.string().min(1),
     replyTo: z.string().optional(),
     occurredAt: z.number().finite(),
+    conversation: conversationPreferenceSchema.optional(),
     imageConfirmed: z.boolean().default(false),
     regeneratedFrom: z.string().optional(),
     kind: z.enum(['message', 'command', 'reaction', 'audio', 'system']).default('message'),

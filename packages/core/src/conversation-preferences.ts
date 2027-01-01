@@ -1,3 +1,4 @@
+import type { Style } from './style.js';
 import { z } from 'zod';
 import type { Repository, Room } from './ports.js';
 export const conversationPreferenceSchema = z
@@ -47,6 +48,19 @@ export class ConversationPreferences {
   }
   clear(actorId: string, room: Room, scope: PreferenceScope = 'room') {
     this.store.remove('settings', this.key(actorId, room, scope));
+  }
+  resolve(actorId: string, room: Room, base: Style, current: ConversationPreference = {}) {
+    const stored = {
+      ...(room.kind === 'personal' ? this.read(actorId, room, 'private') : {}),
+      ...this.read(actorId, room),
+      ...conversationPreferenceSchema.parse(current),
+    };
+    const { jokes, ...style } = stored;
+    return {
+      style: { ...base, ...style },
+      jokes: jokes ?? true,
+      explicitLength: stored.length !== undefined,
+    };
   }
   snapshot(actorId: string, room: Room) {
     return { room: this.read(actorId, room), private: this.read(actorId, room, 'private') };

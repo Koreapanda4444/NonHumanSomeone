@@ -71,3 +71,47 @@ test('C111 preference API only writes the authenticated member', async (t) => {
     404,
   );
 });
+test('C112 generation applies current then scoped then private then room/character style without public leakage', async () => {
+  const { Engine } = await import('../packages/core/src/engine.js'),
+    { incomingSchema } = await import('../packages/core/src/types.js');
+  const store = new SqliteRepository();
+  let seen = '';
+  const engine = new Engine(store, {
+    name: 'spy',
+    generate: async (input) => {
+      seen = input.system;
+      return { text: '응답.', tokens: 1 };
+    },
+  });
+  const event = incomingSchema.parse({
+      platform: 'web',
+      accountId: 'local',
+      senderId: 'a',
+      roomId: 'personal',
+      eventId: 'one',
+      occurredAt: Date.now(),
+      text: '인사',
+    }),
+    r = engine.roomFor(event),
+    prefs = new ConversationPreferences(store);
+  const style = () => JSON.parse(seen.match(/^Style: (.*)$/m)![1]!);
+  try {
+    prefs.set('a', r, { address: 'PRIVATE_CANARY', speech: 'polite', length: 'rich' }, 'private');
+    await engine.receive(event);
+    assert.equal(style().address, 'PRIVATE_CANARY');
+    prefs.set('a', r, { length: 'short', jokes: false });
+    await engine.receive({ ...event, eventId: 'two', conversation: { length: 'normal' } });
+    assert.equal(style().length, 'normal');
+    assert.match(seen, /no jokes/);
+    store.put('rooms', { ...r, kind: 'group' });
+    await engine.receive({ ...event, eventId: 'group' });
+    assert.doesNotMatch(seen, /PRIVATE_CANARY/);
+    assert.equal(style().length, 'short');
+    prefs.clear('a', r);
+    await engine.receive({ ...event, eventId: 'reset' });
+    assert.equal(style().speech, 'casual');
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});

@@ -1,3 +1,4 @@
+import { conversationPreferenceSchema } from '../../../packages/core/src/conversation-preferences.js';
 import { deleteRoom } from '../../../packages/core/src/room-lifecycle.js';
 import type { Express, Request } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -149,6 +150,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
       text: z.string().min(1).max(20000),
       replyTo: z.string().optional(),
       confirmedImage: z.boolean().optional(),
+      conversation: conversationPreferenceSchema.optional(),
       attachments: z
         .array(z.object({ id: z.string(), mime: z.string() }))
         .max(5)
@@ -180,6 +182,7 @@ export function registerRooms(app: Express, deps: AppDependencies) {
       replyTo: input.replyTo,
       attachments,
       imageConfirmed: input.confirmedImage ?? false,
+      conversation: input.conversation,
       regeneratedFrom,
     });
     void engine.receive(event).catch(() => {});
