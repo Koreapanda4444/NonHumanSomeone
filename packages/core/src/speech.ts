@@ -12,10 +12,12 @@ export interface AudioDecoder {
 }
 export interface SpeechToText {
   name: string;
+  modelId?: string;
   transcribe(wav: Uint8Array, signal?: AbortSignal): Promise<string>;
 }
 export interface TextToSpeech {
   name: string;
+  modelId?: string;
   voices?: readonly string[];
   synthesize(text: string, signal?: AbortSignal, voice?: string): Promise<Uint8Array>;
 }

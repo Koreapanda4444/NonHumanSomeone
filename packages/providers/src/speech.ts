@@ -5,6 +5,9 @@ import type { SpeechToText, TextToSpeech } from '../../core/src/speech.js';
 import { ProviderError, type Fetch } from './http.js';
 export class OpenAITranscription implements SpeechToText {
   readonly name = 'openai';
+  get modelId() {
+    return this.model;
+  }
   constructor(
     private key: string,
     private model: string,
@@ -32,6 +35,9 @@ export class OpenAITranscription implements SpeechToText {
 }
 export class OpenAIRealtimeSpeech implements TextToSpeech {
   readonly name = 'openai';
+  get modelId() {
+    return this.model;
+  }
   readonly voices = [
     'alloy',
     'ash',

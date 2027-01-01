@@ -1,3 +1,4 @@
+import { ModelCatalog, modelEntrySchema } from '../../../packages/core/src/models.js';
 import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { embeddingConfigSchema, embeddingConfig } from '../../../packages/core/src/embeddings.js';
 import { ParticipationDiagnostics } from '../../../packages/core/src/participation-diagnostics.js';
@@ -20,6 +21,70 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/models', owner, (_req, res) => {
+    const models = new ModelCatalog(store);
+    models.syncText(engine.provider);
+    const image = deps.images?.provider;
+    if (image?.model)
+      models.put(
+        {
+          id: 'runtime-image',
+          provider: image.name,
+          modelId: image.model,
+          family: 'image',
+          tasks: ['image'],
+        },
+        true,
+      );
+    else {
+      const prior = models.list().find((m) => m.id === 'runtime-image');
+      if (prior) models.put({ ...prior, enabled: false }, true);
+    }
+    const embedding = embeddingConfig(store);
+    models.put(
+      {
+        id: 'runtime-embedding',
+        provider: 'ollama',
+        modelId: embedding.model,
+        family: 'embedding',
+        tasks: ['embedding'],
+        enabled: embedding.enabled,
+      },
+      true,
+    );
+    for (const task of ['stt', 'tts'] as const) {
+      const p = deps.speech?.[task];
+      if (p?.modelId)
+        models.put(
+          {
+            id: 'runtime-' + task,
+            provider: p.name,
+            modelId: p.modelId,
+            family: 'speech',
+            tasks: [task],
+            enabled: deps.speech?.status()[task === 'stt' ? 'input' : 'output'] ?? false,
+          },
+          true,
+        );
+      else {
+        const prior = models.list().find((m) => m.id === 'runtime-' + task);
+        if (prior) models.put({ ...prior, enabled: false }, true);
+      }
+    }
+    res.json({
+      models: models.list(),
+      current: {
+        provider: engine.provider.name,
+        modelId: engine.provider.modelId ?? null,
+        vision: engine.provider.supportsVision === true,
+      },
+    });
+  });
+  app.put('/api/v1/admin/models/:id', owner, (req, res) => {
+    const entry = modelEntrySchema.parse(req.body);
+    if (entry.id !== param(req, 'id')) throw new ApiError(400, 'Immutable model catalog ID');
+    res.json(new ModelCatalog(store).put(entry));
+  });
   app.get('/api/v1/admin/images', owner, (_req, res) => {
     if (!deps.images?.management) throw new ApiError(503, 'Image runtime unavailable');
     res.json(deps.images.management.read());

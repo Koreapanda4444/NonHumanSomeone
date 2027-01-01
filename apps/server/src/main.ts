@@ -1,3 +1,4 @@
+import { ModelCatalog } from '../../../packages/core/src/models.js';
 import { configuredEmbedding } from './embedding-runtime.js';
 import { acquireDataLock } from './data-lock.js';
 import { RevocationJournal } from '../../../packages/storage/src/journal.js';
@@ -66,6 +67,7 @@ export async function start() {
         embeddings: () => configuredEmbedding(store),
       },
     );
+    new ModelCatalog(store).syncText(engine.provider);
     lifecycle.onClose(() => engine.shutdown());
     lifecycle.abort.signal.addEventListener('abort', () => engine.beginShutdown(), { once: true });
     const platforms = new PlatformManager(store);
