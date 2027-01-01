@@ -780,3 +780,21 @@ details > summary {
   max-height: 35vh;
   overflow: auto;
 }
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table-scroll th,
+.table-scroll td {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.card summary {
+  overflow-wrap: anywhere;
+}

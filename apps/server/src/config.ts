@@ -1,8 +1,10 @@
+import { timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { compatibleEndpointSchema } from '../../../packages/core/src/compatible-models.js';
 import { localEndpointSchema } from '../../../packages/core/src/local-models.js';
 import { z } from 'zod';
 const positive = z.coerce.number().int().positive();
 const schema = z.object({
+  SERVER_TIMEZONE: timezoneSchema.default('UTC'),
   PORT: positive.max(65535).default(3000),
   HOST: z.string().default('127.0.0.1'),
   DATA_DIR: z.string().default('.data'),

@@ -50,7 +50,7 @@ export async function start() {
     const store = new SqliteRepository(join(config.DATA_DIR, 'nhs.sqlite'), journal);
     lifecycle.onClose(() => store.close());
     for (const value of [
-      { id: 'server-timezone', value: process.env.SERVER_TIMEZONE ?? 'UTC' },
+      { id: 'server-timezone', value: config.SERVER_TIMEZONE },
       { id: 'generation', maxTokens: config.MAX_TOKENS },
       { id: 'usage-limits', dailyCalls: config.DAILY_CALLS },
       {

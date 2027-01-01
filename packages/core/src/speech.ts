@@ -43,7 +43,13 @@ export class SpeechService {
       voices: this.tts?.voices ?? [],
     };
   }
-  private reserve(actorId: string, room: Room, kind: 'stt' | 'tts', seconds: number) {
+  private reserve(
+    actorId: string,
+    room: Room,
+    kind: 'stt' | 'tts',
+    seconds: number,
+    context?: import('./types.js').ModelContext,
+  ) {
     if (!isMember(this.store, room.id, actorId)) throw Error('Forbidden voice destination');
     const at = this.now(),
       day = new Date(at).setUTCHours(0, 0, 0, 0),
@@ -68,7 +74,7 @@ export class SpeechService {
             actorId,
             roomId: room.id,
             characterId: room.characterId,
-            requestId: id,
+            requestId: context?.requestId ?? id,
             temporary: room.kind === 'temporary',
           },
         },
@@ -94,11 +100,12 @@ export class SpeechService {
     bytes: Uint8Array,
     mime: string,
     signal?: AbortSignal,
+    context?: import('./types.js').ModelContext,
   ) {
     if (!this.status().input || !this.stt) throw Error('Speech recognition is not configured');
     if (!isMember(this.store, room.id, actorId)) throw Error('Forbidden voice destination');
     const audio = await this.decoder.decode(bytes, mime, signal),
-      id = this.reserve(actorId, room, 'stt', audio.seconds);
+      id = this.reserve(actorId, room, 'stt', audio.seconds, context);
     try {
       const text = (await this.stt.transcribe(audio.wav, signal)).trim();
       signal?.throwIfAborted();
@@ -110,7 +117,13 @@ export class SpeechService {
       throw e;
     }
   }
-  async synthesize(actorId: string, room: Room, text: string, signal?: AbortSignal) {
+  async synthesize(
+    actorId: string,
+    room: Room,
+    text: string,
+    signal?: AbortSignal,
+    context?: import('./types.js').ModelContext,
+  ) {
     if (!this.status().output || !this.tts) throw Error('Speech output is not configured');
     if (!text.trim() || text.length > 1000) throw Error('Read at most 1000 characters at a time');
     const voice = this.store.get('characters', room.characterId)
@@ -118,7 +131,7 @@ export class SpeechService {
           .defaultVoice
       : '';
     if (voice && !this.tts.voices?.includes(voice)) throw Error('unsupported_character_voice');
-    const id = this.reserve(actorId, room, 'tts', 60);
+    const id = this.reserve(actorId, room, 'tts', 60, context);
     try {
       const bytes = await this.tts.synthesize(text, signal, voice || undefined),
         audio = await this.decoder.decode(bytes, 'audio/wav', signal);

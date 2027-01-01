@@ -50,10 +50,13 @@ export class TaskRouter implements TextProvider {
   get supportsStreaming() {
     return this.capabilities().stream;
   }
+  providerFor(entry: ModelEntry) {
+    return entry.id === 'runtime-text' ? this.primary : this.factory(entry);
+  }
   async generate(input: ModelInput): Promise<ModelOutput> {
     const entry = this.selected(input);
     if (input.media?.length && !entry.vision) throw new ProviderError('unsupported_vision');
-    const raw = entry.id === 'runtime-text' ? this.primary : this.factory(entry);
+    const raw = this.providerFor(entry);
     if (input.media?.length && !raw.supportsVision) throw new ProviderError('unsupported_vision');
     const prepared = prepareContext(this.store, input, entry, Date.now());
     const request = {
@@ -107,7 +110,7 @@ export class TaskRouter implements TextProvider {
         )
           throw error;
         const secondary = active.entry,
-          provider = this.factory(secondary);
+          provider = this.providerFor(secondary);
         if (input.media?.length && (!secondary.vision || !provider.supportsVision)) throw error;
         const alternate = prepareContext(this.store, input, secondary, Date.now());
         if (!this.requests.guard(alternate.input)) throw Error('scope_changed');

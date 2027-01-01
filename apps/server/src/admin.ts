@@ -1,3 +1,4 @@
+import { ModelDiagnostics } from './model-diagnostics.js';
 import { Fallbacks } from '../../../packages/core/src/fallbacks.js';
 import { BudgetService, budgetLimitsSchema } from '../../../packages/core/src/budgets.js';
 import { Pricebook } from '../../../packages/core/src/pricing.js';
@@ -35,6 +36,17 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  const diagnostics = new ModelDiagnostics(deps);
+  app.get('/api/v1/admin/models/diagnostics', owner, (_req, res) =>
+    res.json(diagnostics.snapshot()),
+  );
+  app.post(
+    '/api/v1/admin/models/:id/test',
+    owner,
+    tracked(deps, async (req, res) =>
+      res.json(await diagnostics.test(req.user!.id, param(req, 'id'), req.body)),
+    ),
+  );
   app.get('/api/v1/admin/models/fallback', owner, (_req, res) =>
     res.json(new Fallbacks(store).policy()),
   );

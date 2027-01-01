@@ -94,6 +94,31 @@ export class ImageController {
     private now = () => Date.now(),
     public dailyLimit = 10,
   ) {}
+  reserveGeneration(context: import('./types.js').ModelContext) {
+    const provider = this.provider;
+    if (!provider) throw Error('configuration_unavailable');
+    const at = this.now(),
+      day = new Date(at).setUTCHours(0, 0, 0, 0),
+      id = 'image:' + crypto.randomUUID(),
+      ledger = new UsageLedger(this.store, this.now);
+    this.store.transaction(() => {
+      const calls = this.store
+        .list<{ id: string; provider: string; at: number }>('usage')
+        .filter((u) => u.provider === provider.name + ':image' && u.at >= day).length;
+      if (calls >= this.dailyLimit) throw Error('daily_limit');
+      ledger.reserve({
+        id,
+        provider: provider.name + ':image',
+        providerId: provider.name,
+        model: provider.model,
+        task: 'image',
+        kind: 'image',
+        reservation: { images: 1 },
+        context,
+      });
+    });
+    return { id, ledger, provider };
+  }
   async handle(input: {
     actorId: string;
     room: Room;
@@ -148,32 +173,12 @@ export class ImageController {
         text: '이 이미지 공급자는 선택한 형식 또는 크기를 지원하지 않아. 지원 설정을 확인해줘. 아직 생성하지 않았어.',
         tokens: 0,
       };
-    const at = this.now(),
-      day = new Date(at).setUTCHours(0, 0, 0, 0),
-      provider = this.provider;
-    const id = 'image:' + crypto.randomUUID(),
-      ledger = new UsageLedger(this.store, this.now);
-    this.store.transaction(() => {
-      const calls = this.store
-        .list<{ id: string; provider: string; at: number }>('usage')
-        .filter((u) => u.provider === provider.name + ':image' && u.at >= day).length;
-      if (calls >= this.dailyLimit) throw Error('Image daily limit reached');
-      ledger.reserve({
-        id,
-        provider: provider.name + ':image',
-        providerId: provider.name,
-        model: provider.model,
-        task: 'image',
-        kind: 'image',
-        reservation: { images: 1 },
-        context: {
-          actorId: input.actorId,
-          roomId: input.room.id,
-          characterId: input.room.characterId,
-          requestId: input.job?.requestId,
-          temporary: input.room.kind === 'temporary',
-        },
-      });
+    const { id, ledger, provider } = this.reserveGeneration({
+      actorId: input.actorId,
+      roomId: input.room.id,
+      characterId: input.room.characterId,
+      requestId: input.job?.requestId,
+      temporary: input.room.kind === 'temporary',
     });
     state('queued');
     try {

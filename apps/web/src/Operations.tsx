@@ -1,3 +1,4 @@
+import { ModelDiagnostics } from './ModelDiagnostics.js';
 import { FallbackSettings } from './FallbackSettings.js';
 import { Budgets } from './Budgets.js';
 import { Pricing } from './Pricing.js';
@@ -355,6 +356,7 @@ export function OperationsPage() {
           이미지 생성 사용
         </label>
       </section>
+      <ModelDiagnostics />
       <FallbackSettings admin />
       <Budgets admin />
       <Pricing />
