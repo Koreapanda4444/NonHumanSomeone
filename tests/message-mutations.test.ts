@@ -170,3 +170,50 @@ test('C158 deleting a source during generation prevents a late reply from revivi
   );
   assert.equal(f.store.list<any>('outbox').filter((x) => x.status === 'sent').length, 0);
 });
+test('C158a editing the original also redacts regenerated source copies and their durable incoming payloads', async (t) => {
+  const f = await httpFixture(t);
+  await f.request('/session/setup', 'POST', {
+    name: 'owner',
+    password: 'synthetic-passphrase',
+    setupToken: 'synthetic-setup',
+  });
+  const actor = f.store.list<any>('users')[0].id,
+    room = (await f.request('/rooms', 'POST', { name: 'regenerated-source' })).body;
+  await f.engine.receive(
+    incomingSchema.parse({
+      eventId: 'original',
+      platform: 'web',
+      accountId: 'local',
+      roomId: room.id,
+      senderId: actor,
+      occurredAt: Date.now(),
+      text: 'OLD_REGENERATION_CANARY',
+    }),
+  );
+  const original = f.engine.turns(room.id).find((x) => x.role === 'user')!,
+    answer = f.engine.turns(room.id).find((x) => x.role === 'assistant')!;
+  await f.request('/turns/' + encodeURIComponent(answer.id) + '/regenerate', 'POST', {
+    clientRequestId: 'regeneration-copy',
+  });
+  await f.engine.drain();
+  const copies = f.engine.turns(room.id).filter((x) => x.role === 'user' && x.regeneratedFrom);
+  assert.equal(copies.length, 1);
+  assert.equal(
+    (
+      await f.request('/turns/' + encodeURIComponent(original.id), 'PATCH', {
+        clientRequestId: 'edit-with-copies',
+        text: 'NEW_SOURCE',
+      })
+    ).status,
+    200,
+  );
+  for (const copy of copies) {
+    assert.equal(f.engine.findTurn(copy.id)!.deleted, true);
+    assert.equal(f.engine.findTurn(copy.id)!.text, '');
+    assert.equal(f.engine.sourceEvent(copy.sourceEventId)!.text, '');
+  }
+  assert.equal(
+    (await f.request(`/rooms/${room.id}/messages/search?q=OLD_REGENERATION_CANARY`)).body.total,
+    0,
+  );
+});

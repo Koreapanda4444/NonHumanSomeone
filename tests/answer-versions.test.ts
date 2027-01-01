@@ -197,3 +197,53 @@ test('C159 temporary active selection stays ephemeral and survives runtime setti
   f.engine.clearTemporary(actor);
   assert.deepEqual(f.engine.turns(r.id), []);
 });
+test('C158a switching versions preserves regeneration sources while deleting a source revokes every version', async (t) => {
+  const f = await httpFixture(t);
+  await f.request('/session/setup', 'POST', {
+    name: 'owner',
+    password: 'synthetic-passphrase',
+    setupToken: 'synthetic-setup',
+  });
+  const actor = f.store.list<any>('users')[0].id,
+    room = (await f.request('/rooms', 'POST', { name: 'version-source' })).body;
+  await f.engine.receive(
+    incomingSchema.parse({
+      eventId: 'first',
+      platform: 'web',
+      accountId: 'local',
+      roomId: room.id,
+      senderId: actor,
+      occurredAt: Date.now(),
+      text: 'version question',
+    }),
+  );
+  const first = f.engine.turns(room.id).find((x) => x.role === 'assistant')!,
+    source = f.engine.turns(room.id).find((x) => x.role === 'user')!;
+  await f.request('/turns/' + encodeURIComponent(first.id) + '/regenerate', 'POST', {
+    clientRequestId: 'copy-version-two',
+  });
+  await f.engine.drain();
+  const second = f.engine
+    .turns(room.id)
+    .filter((x) => x.role === 'assistant')
+    .at(-1)!;
+  await f.request('/turns/' + encodeURIComponent(first.id) + '/versions', 'POST', {});
+  assert.equal(f.engine.findTurn(second.sourceEventId + ':user')!.deleted, undefined);
+  assert.equal(
+    (
+      await f.request('/turns/' + encodeURIComponent(second.id) + '/regenerate', 'POST', {
+        clientRequestId: 'copy-version-three',
+      })
+    ).status,
+    202,
+  );
+  await f.engine.drain();
+  assert.equal(
+    f.engine.turns(room.id).filter((x) => x.role === 'assistant' && !x.deleted).length,
+    3,
+  );
+  await f.request('/turns/' + encodeURIComponent(source.id), 'DELETE', {
+    clientRequestId: 'delete-version-source',
+  });
+  assert.ok(f.engine.turns(room.id).every((x) => x.deleted && x.text === ''));
+});

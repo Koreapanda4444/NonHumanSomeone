@@ -181,15 +181,26 @@ export class MemoryService {
       if (state.id.startsWith('conversation:') && state.roomId === roomId)
         this.store.remove('interaction_states', state.id);
     const room = this.store.get<Room>('rooms', roomId);
-    const affected = new Set(sourceIds);
-    for (const t of this.store.list<Turn & { memoryIds?: string[] }>('turns'))
-      if (
-        sourceIds.includes(t.id) ||
-        t.contextSourceIds?.some((id) => affected.has(id)) ||
-        t.memoryIds?.includes(memoryId)
-      ) {
-        if (options.preserveTurnIds?.includes(t.id)) continue;
-        affected.add(t.id);
+    const affected = new Set(sourceIds),
+      turns = this.store.list<Turn>('turns'),
+      preserved = new Set(options.preserveTurnIds ?? []);
+    // Compute the closure before redaction: row order is not a dependency order.
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const turn of turns) {
+        if (preserved.has(turn.id) || affected.has(turn.id)) continue;
+        if (
+          turn.contextSourceIds?.some((id) => affected.has(id)) ||
+          (turn.regeneratedFrom && affected.has(turn.regeneratedFrom)) ||
+          turn.memoryIds?.includes(memoryId)
+        ) {
+          affected.add(turn.id);
+          changed = true;
+        }
+      }
+    }
+    for (const t of turns)
+      if (affected.has(t.id) && !preserved.has(t.id)) {
         this.store.put('turns', {
           ...t,
           text: '',

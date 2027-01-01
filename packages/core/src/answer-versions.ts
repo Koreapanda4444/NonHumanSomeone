@@ -80,7 +80,10 @@ export class AnswerVersions {
           inactive,
           'answer-selection:' + groupId,
           this.now(),
-          { preserveSegment: true, preserveTurnIds: versions.map((t) => t.id) },
+          {
+            preserveSegment: true,
+            preserveTurnIds: versions.flatMap((t) => [t.id, t.sourceEventId + ':user']),
+          },
         );
       const nextRoom = this.store.get<Room>('rooms', room.id) ?? room;
       for (const session of sessions)
