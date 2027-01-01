@@ -36,6 +36,9 @@ export class ModelJobs {
       revision: c.room.revision,
       models: this.models(c),
       temporary: c.room.kind === 'temporary',
+      segment: c.room.segment,
+      policyVersion: c.room.policyVersion,
+      cap: c.cap,
     };
   }
   private sources(c: ReadContext, ids: string[], own = false) {
@@ -74,7 +77,7 @@ export class ModelJobs {
       permissionVersion = this.version();
     const output = await this.provider.generate({
       purpose: 'extraction',
-      context: this.trace(c, sourceId + ':extraction'),
+      context: { ...this.trace(c, sourceId + ':extraction'), sourceIds: [sourceId] },
       signal,
       maxTokens: 700,
       system:
@@ -123,7 +126,7 @@ export class ModelJobs {
     try {
       const output = await this.provider.generate({
         purpose: 'summary',
-        context: this.trace(c, summary.id + ':summary'),
+        context: { ...this.trace(c, summary.id + ':summary'), sourceIds: summary.sourceIds },
         signal,
         maxTokens: 700,
         system:

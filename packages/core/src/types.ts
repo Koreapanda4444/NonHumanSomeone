@@ -101,13 +101,26 @@ export interface ModelContext {
   revision?: number;
   models?: import('./model-routing.js').CharacterModels;
   temporary?: boolean;
+  sourceIds?: string[];
+  memoryIds?: string[];
+  segment?: string;
+  policyVersion?: number;
+  cap?: Rating;
+  identityId?: string;
 }
 export interface ModelInput {
   purpose?: 'text' | 'classification' | 'summary' | 'extraction';
   context?: ModelContext;
   budget?: import('./budgets.js').UsageReservation;
+  allowed?: () => boolean;
   system: string;
-  messages: { role: 'user' | 'assistant'; content: string; senderId?: string }[];
+  messages: {
+    role: 'user' | 'assistant';
+    content: string;
+    senderId?: string;
+    sourceId?: string;
+    pinned?: boolean;
+  }[];
   maxTokens: number;
   signal?: AbortSignal;
   media?: { mime: string; data: string }[];
@@ -122,6 +135,7 @@ export interface ModelOutput {
   incomplete?: boolean;
   streamed?: boolean;
   usage?: import('./usage.js').UsageObservation;
+  contextReferences?: { summaryIds: string[]; sourceIds: string[] };
 }
 export interface TextProvider {
   name: string;
@@ -134,6 +148,7 @@ export interface TextProvider {
     contextTokens: number;
     maxOutputTokens: number;
   };
+  clearRoom?(roomId: string): void;
   stream?(input: ModelInput): AsyncGenerator<ModelChunk, ModelOutput>;
   generate(input: ModelInput): Promise<ModelOutput>;
 }

@@ -19,6 +19,10 @@ export interface Summary extends Memory {
   sourceSpeakers?: { sourceId: string; actorId: string; role: string }[];
   invalidationReason?: string;
 }
+export const summarySourceFingerprint = (sources: Turn[]) =>
+  createHash('sha256')
+    .update(JSON.stringify(sources.map((t) => [t.id, t.actorId ?? t.senderId, t.role, t.text])))
+    .digest('hex');
 export class SummaryService {
   constructor(readonly store: Repository) {}
   consider(context: ReadContext) {
@@ -56,9 +60,7 @@ export class SummaryService {
     for (const [rangeKey, sources] of groups) {
       const previous = old.filter((s) => s.rangeKey === rangeKey).at(-1);
       if (sources.length < 20 && !previous && !includeIncomplete) continue;
-      const fingerprint = createHash('sha256')
-        .update(JSON.stringify(sources.map((t) => [t.id, t.actorId ?? t.senderId, t.role, t.text])))
-        .digest('hex');
+      const fingerprint = summarySourceFingerprint(sources);
       if (
         (previous?.sourceFingerprint === fingerprint && previous.status !== 'failed') ||
         previous?.status === 'cancelled' ||

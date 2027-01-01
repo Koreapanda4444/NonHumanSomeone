@@ -1,6 +1,8 @@
 import type { Engine, Turn } from './engine.js';
 import { eventKey, type IncomingEvent } from './types.js';
 export function failureText(code?: string) {
+  if (code === 'context_limit')
+    return '선택한 모델의 문맥 한도에 필수 설정과 현재 요청을 담을 수 없어. 더 큰 문맥의 모델을 선택하거나 요청을 나눠줘.';
   if (code === 'protected_text_limit')
     return '링크나 코드 한 줄이 이 플랫폼의 메시지 길이를 넘었어. 파일 첨부로 나누거나 더 짧은 답변을 요청해줘.';
   if (code === 'interrupted_generation')
@@ -33,6 +35,7 @@ export async function sendFailure(
       'quota_exceeded',
       'quota_cost_unknown',
       'quota_usage_unknown',
+      'context_limit',
       'invalid_response',
       'rating_input',
       'rating_output',

@@ -1,3 +1,5 @@
+import { prepareContext } from '../../core/src/context-window.js';
+import { ModelRequests } from '../../core/src/model-requests.js';
 import type { TextProvider, ModelInput, ModelOutput, ModelContext } from '../../core/src/types.js';
 import type { Repository } from '../../core/src/ports.js';
 import { ModelCatalog, type ModelEntry } from '../../core/src/models.js';
@@ -7,6 +9,7 @@ import { GovernedProvider } from './governance.js';
 import { ProviderError } from './http.js';
 export class TaskRouter implements TextProvider {
   readonly name = 'router';
+  readonly requests: ModelRequests;
   constructor(
     readonly store: Repository,
     readonly primary: TextProvider,
@@ -14,6 +17,7 @@ export class TaskRouter implements TextProvider {
     readonly dailyCalls = 100,
   ) {
     new ModelCatalog(store).syncText(primary);
+    this.requests = new ModelRequests(store);
   }
   private selected(input: Pick<ModelInput, 'purpose' | 'context'>) {
     new ModelCatalog(this.store).syncText(this.primary);
@@ -50,14 +54,27 @@ export class TaskRouter implements TextProvider {
     if (input.media?.length && !entry.vision) throw new ProviderError('unsupported_vision');
     const raw = entry.id === 'runtime-text' ? this.primary : this.factory(entry);
     if (input.media?.length && !raw.supportsVision) throw new ProviderError('unsupported_vision');
-    return new GovernedProvider(raw, this.store, this.dailyCalls).generate({
-      ...input,
+    const prepared = prepareContext(this.store, input, entry, Date.now());
+    const request = {
+      ...prepared.input,
       budget: {
         inputTokens: entry.contextTokens,
-        outputTokens: Math.min(input.maxTokens, entry.maxOutputTokens),
-        totalTokens: entry.contextTokens + Math.min(input.maxTokens, entry.maxOutputTokens),
+        outputTokens: prepared.input.maxTokens,
+        totalTokens: entry.contextTokens + prepared.input.maxTokens,
       },
-      maxTokens: Math.min(input.maxTokens, entry.maxOutputTokens),
+    };
+    return this.requests.run(request, entry.provider + ':' + entry.modelId, async () => {
+      const output = await new GovernedProvider(raw, this.store, this.dailyCalls).generate(request);
+      return {
+        ...output,
+        contextReferences: {
+          summaryIds: prepared.summaryIds,
+          sourceIds: request.context?.sourceIds ?? [],
+        },
+      };
     });
+  }
+  clearRoom(roomId: string) {
+    this.requests.clearRoom(roomId);
   }
 }

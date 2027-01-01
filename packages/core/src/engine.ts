@@ -423,6 +423,7 @@ export class Engine {
         this.temporaryStops.add(stopping);
         void stopping.finally(() => this.temporaryStops.delete(stopping));
         this.progress.clearTemporary(id);
+        this.provider.clearRoom?.(id);
         this.temporary.delete(id);
       }
     }
@@ -941,6 +942,7 @@ export class Engine {
                   (diagnostics.generated(diagnosticId),
                   await this.provider.generate({
                     purpose: 'text',
+                    allowed: () => this.deliveryAllowed(turn),
                     context: {
                       requestId: record.id + ':text',
                       actorId: actorFor(this.store, e),
@@ -949,6 +951,12 @@ export class Engine {
                       revision: room.revision,
                       models: character.models,
                       temporary: room.kind === 'temporary',
+                      sourceIds: turn.contextSourceIds,
+                      memoryIds: turn.memoryIds,
+                      segment: room.segment,
+                      policyVersion: room.policyVersion,
+                      cap,
+                      identityId: identityKey(e.platform, e.accountId, e.senderId),
                     },
                     system:
                       instructions(character, selectedStyle, cap, {
@@ -1005,6 +1013,7 @@ export class Engine {
                         role: t.role,
                         content: t.text,
                         senderId: t.actorId ?? t.senderId,
+                        sourceId: t.id,
                       })),
                       {
                         role: 'user',
@@ -1015,6 +1024,8 @@ export class Engine {
                             : '') +
                           (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
                         senderId: actorFor(this.store, e),
+                        sourceId: user.id,
+                        pinned: true,
                       },
                     ],
                     ...(files?.media.length ? { media: files.media } : {}),
@@ -1029,6 +1040,12 @@ export class Engine {
                     ),
                     signal: abort.signal,
                   })));
+          const compressedRefs = (output as import('./types.js').ModelOutput).contextReferences;
+          if (compressedRefs)
+            turn = {
+              ...turn,
+              memoryIds: [...new Set([...(turn.memoryIds ?? []), ...compressedRefs.summaryIds])],
+            };
           abort.signal.throwIfAborted();
           if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
           if (!image && !files?.blocked && decision.action !== 'react')
@@ -1113,6 +1130,7 @@ export class Engine {
               'quota_exceeded',
               'quota_cost_unknown',
               'quota_usage_unknown',
+              'context_limit',
               'invalid_response',
               'rating_input',
               'rating_output',

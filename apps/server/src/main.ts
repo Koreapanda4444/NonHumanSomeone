@@ -1,3 +1,4 @@
+import { ModelRequests } from '../../../packages/core/src/model-requests.js';
 import { BudgetService } from '../../../packages/core/src/budgets.js';
 import { configuredModels } from './model-runtime.js';
 import { compatibleConnectionSchema } from '../../../packages/core/src/compatible-models.js';
@@ -84,6 +85,7 @@ export async function start() {
         }),
       });
     new BudgetService(store).recover();
+    new ModelRequests(store).recover();
     const engine = new Engine(store, configuredModels(store, config), undefined, {
       historyLimit: config.HISTORY_LIMIT,
       ttlDays: config.MEMORY_TTL_DAYS,
