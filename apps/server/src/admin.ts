@@ -294,6 +294,20 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
     if (roomId && !store.get('rooms', roomId)) throw new ApiError(404, 'Room not found');
     res.json(new ParticipationDiagnostics(store).recent(engine.clock.now(), roomId));
   });
+  app.post(
+    '/api/v1/admin/platforms/:platform/reconnect',
+    owner,
+    tracked(deps, async (req, res) => {
+      const platform = z.enum(['discord', 'instagram']).parse(param(req, 'platform')),
+        input = z
+          .object({ delayMs: z.number().int().min(0).max(30000).default(1000) })
+          .strict()
+          .parse(req.body);
+      if (!deps.platforms) throw new ApiError(400, 'Platform runtime unavailable');
+      await deps.platforms.reconnect(platform, input.delayMs);
+      res.json(deps.platforms.snapshot()[platform]);
+    }),
+  );
   app.get('/api/v1/admin/status', owner, (req, res) =>
     res.json({
       effectiveRooms: store.list<Room>('rooms').map((room) => {

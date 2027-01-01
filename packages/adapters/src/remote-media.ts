@@ -37,6 +37,7 @@ export async function receiveRemoteMedia(
   event: IncomingEvent,
   raw: RemoteAttachment[],
   transport: typeof fetch = fetch,
+  signal?: AbortSignal,
 ) {
   const room = engine.roomFor(event),
     actor = actorFor(engine.store, event),
@@ -47,6 +48,7 @@ export async function receiveRemoteMedia(
     const current = engine.store.get<typeof room>('rooms', room.id);
     return (
       !engine.isStopping &&
+      !signal?.aborted &&
       !!current &&
       current.policyVersion === room.policyVersion &&
       current.segment === room.segment &&
@@ -72,7 +74,9 @@ export async function receiveRemoteMedia(
       if ((a.size ?? 0) > 10 * 1024 * 1024) throw Error('size');
       const response = await transport(url, {
         redirect: 'error',
-        signal: AbortSignal.timeout(15000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+          : AbortSignal.timeout(15000),
         headers: {
           Accept:
             'image/png,image/jpeg,image/webp,image/gif,text/plain,application/pdf,audio/wav,audio/ogg,audio/webm',

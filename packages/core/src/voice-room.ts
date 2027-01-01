@@ -36,6 +36,8 @@ interface VoiceSession {
 export class VoiceRooms {
   private sessions = new Map<string, VoiceSession>();
   private queue = new RoomQueue();
+  private stops = new Map<string, Promise<void>>();
+  private lifecycleEpoch = 0;
   constructor(
     readonly engine: Engine,
     readonly speech: SpeechService,
@@ -56,7 +58,9 @@ export class VoiceRooms {
   async start(guildId: string, channelId: string, accountId: string, participants: string[]) {
     if (!this.speech.status().input || !this.speech.status().output)
       throw Error('Speech providers are not configured');
+    const lifecycle = this.lifecycleEpoch;
     await this.stop(guildId);
+    if (lifecycle !== this.lifecycleEpoch) throw Error('Voice startup cancelled');
     if (!participants.length) throw Error('Participants required');
     this.sessions.set(guildId, {
       guildId,
@@ -303,15 +307,26 @@ export class VoiceRooms {
     }
   }
   async stop(guildId: string) {
+    const pending = this.stops.get(guildId);
+    if (pending) return pending;
     const s = this.sessions.get(guildId);
     if (!s) return;
     this.pause(s);
     s.state = 'stopped';
-    await s.handle?.stop();
     this.sessions.delete(guildId);
+    const work = Promise.resolve()
+      .then(() => s.handle?.stop())
+      .then(() => {})
+      .finally(() => {
+        if (this.stops.get(guildId) === work) this.stops.delete(guildId);
+      });
+    this.stops.set(guildId, work);
+    return work;
   }
   async stopAll() {
-    for (const id of this.sessions.keys()) await this.stop(id);
+    this.lifecycleEpoch++;
+    for (const id of [...this.sessions.keys()]) await this.stop(id);
+    await Promise.allSettled(this.stops.values());
     await this.queue.drain();
   }
 }

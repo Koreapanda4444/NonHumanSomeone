@@ -36,7 +36,7 @@ import { connectDiscord } from '../../../packages/adapters/src/discord/live.js';
 import { InstagramWebhook } from '../../../packages/adapters/src/instagram/webhook.js';
 import { InstagramClient } from '../../../packages/adapters/src/instagram/client.js';
 import { InstagramAdapter } from '../../../packages/adapters/src/instagram/adapter.js';
-export async function start() {
+export async function start(runtime: { connectDiscord?: typeof connectDiscord } = {}) {
   const config = loadConfig(),
     lifecycle = new Lifecycle();
   const release = await acquireDataLock(config.DATA_DIR);
@@ -94,7 +94,14 @@ export async function start() {
     new ModelCatalog(store).syncText(engine.provider);
     lifecycle.onClose(() => engine.shutdown());
     lifecycle.abort.signal.addEventListener('abort', () => engine.beginShutdown(), { once: true });
-    const platforms = new PlatformManager(store);
+    const platforms = new PlatformManager(store, (platform) => engine.cancelPlatform(platform));
+    lifecycle.abort.signal.addEventListener(
+      'abort',
+      () => {
+        void platforms.stop();
+      },
+      { once: true },
+    );
     lifecycle.onClose(() => platforms.stop());
     const csv = (key: string) =>
       new Set(
@@ -104,8 +111,8 @@ export async function start() {
           .filter(Boolean),
       );
     if (config.discord)
-      platforms.register('discord', async () => {
-        const c = await connectDiscord(
+      platforms.register('discord', async (signal) => {
+        const c = await (runtime.connectDiscord ?? connectDiscord)(
           engine,
           config.discord!,
           {
@@ -118,8 +125,15 @@ export async function start() {
           },
           media,
           speech,
+          signal,
         );
-        return { stop: c.stop, send: c.sendRoom };
+        return {
+          get connection() {
+            return c.client.isReady() ? 'connected' : 'reconnecting';
+          },
+          stop: c.stop,
+          send: c.sendRoom,
+        };
       });
     const instagram = config.instagram
       ? new InstagramWebhook(
@@ -142,17 +156,26 @@ export async function start() {
           ],
         ])
       : new Map<string, InstagramClient>();
-    const instagramAdapter = instagram
-      ? new InstagramAdapter(engine, instagram, instagramClients)
-      : undefined;
-    if (instagramAdapter)
-      platforms.register('instagram', async () => ({
-        connection: 'configured-unverified',
-        stop: () => {},
-        send: async () => {
-          throw Error('Unsolicited Instagram sends are disabled');
-        },
-      }));
+    let instagramAdapter: InstagramAdapter | undefined;
+    if (instagram)
+      platforms.register('instagram', async (signal) => {
+        signal.throwIfAborted();
+        const adapter = new InstagramAdapter(engine, instagram, instagramClients);
+        adapter.attachMedia(media, mediaLinks, instagramImages);
+        instagramAdapter = adapter;
+        const stop = () => adapter.stop();
+        signal.addEventListener('abort', stop, { once: true });
+        return {
+          connection: 'configured-unverified',
+          stop: async () => {
+            signal.removeEventListener('abort', stop);
+            await adapter.stopAndDrain();
+          },
+          send: async () => {
+            throw Error('Unsolicited Instagram sends are disabled');
+          },
+        };
+      });
     for (const [p, enabled] of [
       ['discord', process.env.DISCORD_ENABLED === 'true'],
       ['instagram', process.env.INSTAGRAM_ENABLED === 'true'],
@@ -166,7 +189,6 @@ export async function start() {
       ? new MediaLinks(media, process.env.PUBLIC_MEDIA_BASE_URL)
       : undefined;
     const instagramImages = Boolean(mediaLinks && process.env.INSTAGRAM_IMAGES_VERIFIED === 'true');
-    if (instagramAdapter) instagramAdapter.attachMedia(media, mediaLinks, instagramImages);
     const images = configureImages(
       engine,
       media,
@@ -190,7 +212,18 @@ export async function start() {
         : undefined,
     );
     const backups = new Backups(store, media, join(config.DATA_DIR, 'backups'));
+    const shutdown = () => {
+      void lifecycle.stop().catch(() => {
+        console.error('NHS shutdown failed');
+        process.exitCode = 1;
+      });
+    };
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);
+    lifecycle.onClose(() => {
+      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, shutdown);
+    });
     await lifecycle.track(platforms.start());
+    lifecycle.abort.signal.throwIfAborted();
     const { app, schedules } = createApp({
       signal: lifecycle.abort.signal,
       track: (job) => lifecycle.track(job),
@@ -239,7 +272,8 @@ export async function start() {
       1000,
     );
     const instagramTimer = setInterval(() => {
-      if (instagramAdapter) background('instagram', () => instagramAdapter.drain());
+      const currentInstagram = instagramAdapter;
+      if (currentInstagram) background('instagram', () => currentInstagram.drain());
     }, 500);
     const maintenance = async () => {
       try {
@@ -272,16 +306,6 @@ export async function start() {
       quiesce();
       media.clearTemporary();
     });
-    const shutdown = () => {
-      void lifecycle.stop().catch(() => {
-        console.error('NHS shutdown failed');
-        process.exitCode = 1;
-      });
-    };
-    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);
-    lifecycle.onClose(() => {
-      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, shutdown);
-    });
     await new Promise<void>((resolve, reject) => {
       if (server.listening) return resolve();
       server.once('listening', resolve);
@@ -294,7 +318,8 @@ export async function start() {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  start().catch(() => {
+  start().catch((error: unknown) => {
+    if (error instanceof Error && error.name === 'AbortError') return;
     console.error('NHS startup failed; check configuration, data lock and file permissions');
     process.exitCode = 1;
   });

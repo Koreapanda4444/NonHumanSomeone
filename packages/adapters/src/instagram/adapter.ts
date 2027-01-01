@@ -14,6 +14,10 @@ import { InstagramWebhook, type InstagramReceipt } from './webhook.js';
 import { InstagramClient } from './client.js';
 export class InstagramAdapter {
   private busy = false;
+  private stopped = false;
+  private abort = new AbortController();
+  private pending = new Map<string, Promise<Turn | undefined>>();
+  private drainTask?: Promise<void>;
   private media?: MediaService;
   private mediaLinks?: MediaLinks;
   private imageVerified = false;
@@ -36,21 +40,22 @@ export class InstagramAdapter {
     this.imageVerified = verified;
   }
   imageStatus(event: IncomingEvent) {
-    const reason = this.engine.isStopping
-      ? 'stopping'
-      : !this.webhook.enabled()
-        ? 'platform_disabled'
-        : !this.clients.has(event.accountId)
-          ? 'receiving_account_unconfigured'
-          : !this.media
-            ? 'receive_storage_unconfigured'
-            : !this.mediaLinks
-              ? 'public_media_url_unconfigured'
-              : !this.imageVerified
-                ? 'send_permission_unverified'
-                : this.engine.clock.now() - this.webhook.lastInboundAt(event) >= 86400000
-                  ? 'response_window_expired'
-                  : undefined;
+    const reason =
+      this.stopped || this.engine.isStopping
+        ? 'stopping'
+        : !this.webhook.enabled()
+          ? 'platform_disabled'
+          : !this.clients.has(event.accountId)
+            ? 'receiving_account_unconfigured'
+            : !this.media
+              ? 'receive_storage_unconfigured'
+              : !this.mediaLinks
+                ? 'public_media_url_unconfigured'
+                : !this.imageVerified
+                  ? 'send_permission_unverified'
+                  : this.engine.clock.now() - this.webhook.lastInboundAt(event) >= 86400000
+                    ? 'response_window_expired'
+                    : undefined;
     return {
       receive: this.media ? 'configured' : 'unconfigured',
       send: reason ? 'unavailable' : 'configured',
@@ -115,7 +120,7 @@ export class InstagramAdapter {
               url,
               this.webhook.lastInboundAt(event),
               this.engine.clock.now(),
-              abort.signal,
+              AbortSignal.any([abort.signal, this.abort.signal]),
             ),
           allowed,
         );
@@ -146,7 +151,8 @@ export class InstagramAdapter {
       if (index > 0 && !timing.immediate)
         await deliveryGap(
           timing.gapMs,
-          () => this.webhook.enabled() && (!turn || this.engine.deliveryAllowed(turn)),
+          () =>
+            !this.stopped && this.webhook.enabled() && (!turn || this.engine.deliveryAllowed(turn)),
         );
       const id = eventKey(event) + ':assistant:part:' + index++;
       this.engine.outbox.enqueue(
@@ -168,16 +174,26 @@ export class InstagramAdapter {
             part,
             this.webhook.lastInboundAt(event),
             this.engine.clock.now(),
+            this.abort.signal,
           ),
-        () => this.webhook.enabled() && (!turn || this.engine.deliveryAllowed(turn)),
+        () =>
+          !this.stopped && this.webhook.enabled() && (!turn || this.engine.deliveryAllowed(turn)),
       );
       if (result.status !== 'sent') throw Error('Instagram part unconfirmed');
       remoteId = result.remoteId ?? remoteId;
     }
     return remoteId;
   }
-  async handle(event: IncomingEvent, remoteAttachments: RemoteAttachment[] = []) {
-    if (this.engine.isStopping) return;
+  handle(event: IncomingEvent, remoteAttachments: RemoteAttachment[] = []) {
+    const key = eventKey(event),
+      old = this.pending.get(key);
+    if (old) return old;
+    const work = this.process(event, remoteAttachments).finally(() => this.pending.delete(key));
+    this.pending.set(key, work);
+    return work;
+  }
+  private async process(event: IncomingEvent, remoteAttachments: RemoteAttachment[]) {
+    if (this.stopped || this.engine.isStopping) return;
     if (remoteAttachments.length && !this.engine.inbox.has(event)) {
       event = {
         ...event,
@@ -188,6 +204,7 @@ export class InstagramAdapter {
               event,
               remoteAttachments,
               this.mediaTransport,
+              this.abort.signal,
             )
           : {
               attachments: [],
@@ -195,18 +212,57 @@ export class InstagramAdapter {
             }),
       };
     }
+    if (this.stopped || this.abort.signal.aborted) return;
     if (event.text.trim().startsWith('!')) {
       await this.send(event, '설정과 기억 관리는 연결한 웹 화면에서 해줘.');
       return;
     }
-    const turn = await this.engine.receive(event, (text, turn) =>
-      turn?.attachmentIds?.length ? this.sendImages(event, turn) : this.send(event, text, turn),
+    const turn = await this.engine.receive(
+      event,
+      (text, turn) =>
+        turn?.attachmentIds?.length ? this.sendImages(event, turn) : this.send(event, text, turn),
+      this.abort.signal,
     );
-    if (turn) await sendFailure(this.engine, event, turn, (text) => this.send(event, text));
+    if (turn && !this.stopped)
+      await sendFailure(this.engine, event, turn, (text) => this.send(event, text));
     return turn;
   }
-  async drain() {
-    if (this.busy || !this.webhook.enabled() || this.engine.isStopping) return;
+  drain() {
+    if (this.drainTask) return this.drainTask;
+    const task = this.drainPending().finally(() => {
+      if (this.drainTask === task) this.drainTask = undefined;
+    });
+    this.drainTask = task;
+    return task;
+  }
+  stop() {
+    this.stopped = true;
+    this.abort.abort();
+    for (const receipt of this.engine.store.list<InstagramReceipt>('inbox'))
+      if (
+        receipt.id.startsWith('instagram-webhook:') &&
+        this.clients.has(receipt.event.accountId) &&
+        ['received', 'processing'].includes(receipt.status)
+      )
+        this.engine.store.put('inbox', {
+          ...receipt,
+          status: 'failed',
+          remoteAttachments: undefined,
+          reasonCode: 'platform_stop',
+        });
+  }
+  async stopAndDrain() {
+    this.stop();
+    await Promise.allSettled([
+      ...this.pending.values(),
+      ...(this.drainTask ? [this.drainTask] : []),
+    ]);
+  }
+  stats() {
+    return { pending: this.pending.size, draining: Boolean(this.drainTask), stopped: this.stopped };
+  }
+  private async drainPending() {
+    if (this.stopped || this.busy || !this.webhook.enabled() || this.engine.isStopping) return;
     this.busy = true;
     try {
       const groups = new Map<string, InstagramReceipt[]>();
@@ -221,7 +277,7 @@ export class InstagramAdapter {
           for (const candidate of receipts) {
             const receipt = this.engine.store.get<InstagramReceipt>('inbox', candidate.id);
             if (!receipt || receipt.status !== 'received') continue;
-            if (!this.webhook.enabled() || this.engine.isStopping) break;
+            if (this.stopped || !this.webhook.enabled() || this.engine.isStopping) break;
             this.engine.store.put('inbox', { ...receipt, status: 'processing' });
             if (this.engine.clock.now() - this.webhook.lastInboundAt(receipt.event) >= 86400000) {
               this.engine.store.put('inbox', {
@@ -235,7 +291,7 @@ export class InstagramAdapter {
               if (receipt.commandResult) await this.send(receipt.event, receipt.commandResult);
               else await this.handle(receipt.event, receipt.remoteAttachments);
               const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
-              if (current)
+              if (current?.status === 'processing')
                 this.engine.store.put('inbox', {
                   ...current,
                   remoteAttachments: undefined,
@@ -243,7 +299,7 @@ export class InstagramAdapter {
                 });
             } catch {
               const current = this.engine.store.get<InstagramReceipt>('inbox', receipt.id);
-              if (current)
+              if (current?.status === 'processing')
                 this.engine.store.put('inbox', {
                   ...current,
                   status: 'failed',

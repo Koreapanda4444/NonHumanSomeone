@@ -193,6 +193,30 @@ export class Engine {
     await this.inbox.queue.drain();
     for (const e of this.temporary.values()) await e.drain();
   }
+  cancelPlatform(platform: IncomingEvent['platform']) {
+    for (const engine of new Set([this, ...this.temporary.values()])) {
+      for (const turn of engine.store.list<Turn>('turns')) {
+        const room = engine.store.get<Room>('rooms', turn.roomId);
+        if (
+          room?.platform !== platform ||
+          turn.role !== 'assistant' ||
+          !['queued', 'generating', 'checking', 'delivering'].includes(turn.status)
+        )
+          continue;
+        engine.cancelled.add(turn.sourceEventId);
+        engine.controllers.get(turn.id)?.abort();
+        engine.store.put('turns', {
+          ...turn,
+          status: 'cancelled',
+          text: '',
+          pieces: undefined,
+          reasonCode: 'platform_stop',
+        });
+        engine.conversations.clearRoom(turn.roomId);
+      }
+      engine.outbox.cancel((action) => action.destination.platform === platform);
+    }
+  }
   beginShutdown() {
     if (!this.stopped) this.conversations.clearAll();
     this.stopped = true;

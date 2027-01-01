@@ -94,6 +94,10 @@ export function discordEvent(input: DiscordInput, at: number): IncomingEvent {
 export class DiscordAdapter {
   voice?: { command: (input: DiscordInput, args: string[], admin: boolean) => Promise<string> };
   readonly bursts: BurstBuffer;
+  private abort = new AbortController();
+  private stopped = false;
+  private typingLeases = new Set<TypingLease>();
+  private subscriptions = new Set<() => void>();
   constructor(
     readonly engine: Engine,
     readonly policy: DiscordPolicy,
@@ -114,14 +118,14 @@ export class DiscordAdapter {
     return room;
   }
   async command(input: DiscordInput, command: Command) {
-    if (this.engine.isStopping) return;
+    if (this.stopped || this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
     this.prepareRoom(discordEvent(input, this.engine.clock.now()));
     const text = await new DiscordCommands(this.engine, this.policy, this.voice).execute(
       input,
       command,
     );
-    if (text) await input.send(text);
+    if (text && !this.stopped && !this.engine.isStopping) await input.send(text);
     return text;
   }
   private pendingMedia = new Map<
@@ -137,7 +141,7 @@ export class DiscordAdapter {
     return work;
   }
   private async process(input: DiscordInput) {
-    if (this.engine.isStopping) return;
+    if (this.stopped || this.engine.isStopping) return;
     if (!allowed(input, this.policy)) return;
     const event = discordEvent(input, this.engine.clock.now());
     if (this.engine.inbox.has(event)) return;
@@ -155,6 +159,7 @@ export class DiscordAdapter {
             event,
             input.attachments,
             this.mediaTransport,
+            this.abort.signal,
           )
         : {
             attachments: [],
@@ -162,6 +167,7 @@ export class DiscordAdapter {
           };
       Object.assign(event, received);
     }
+    if (this.stopped || this.abort.signal.aborted) return;
     const merged = await this.bursts.push(event);
     if (!merged) return;
     const root = eventKey(merged) + ':assistant',
@@ -173,46 +179,74 @@ export class DiscordAdapter {
             return Boolean(t && t.behavior !== 'REACT' && this.engine.deliveryAllowed(t));
           })
         : undefined;
+    if (typing) this.typingLeases.add(typing);
     const unsubscribe = this.engine.progress.subscribe((p) => {
       if (p.turnId !== root) return;
       if (['generating', 'checking'].includes(p.status)) typing?.start();
       else typing?.stop();
     });
+    this.subscriptions.add(unsubscribe);
     let turn: import('../../../core/src/engine.js').Turn | undefined;
     try {
-      turn = await this.engine.receive(merged, async (text, turn) => {
-        if (turn?.attachmentIds?.length) {
-          if (turn.reactionKind && (!this.media || !input.sendFiles)) return input.send('알겠어.');
-          if (!this.media) throw Error('Attachment storage unavailable');
-          return sendAttachments(this.engine, merged, input, turn, this.media);
-        }
-        if (turn?.behavior === 'REACT' && turn.reactionKind === 'emoji' && input.react) {
-          try {
-            await input.react(text);
-            return 'reaction:' + input.id;
-          } catch (error) {
-            if (![10014, 50013].includes(Number((error as { code?: unknown }).code))) throw error;
-            if (!this.engine.deliveryAllowed(turn)) throw new DeliveryCancelled();
-            return input.send('알겠어.');
+      turn = await this.engine.receive(
+        merged,
+        async (text, turn) => {
+          if (turn?.attachmentIds?.length) {
+            if (turn.reactionKind && (!this.media || !input.sendFiles))
+              return input.send('알겠어.');
+            if (!this.media) throw Error('Attachment storage unavailable');
+            return sendAttachments(this.engine, merged, input, turn, this.media);
           }
-        }
-        return sendChunks(
-          this.engine.outbox,
-          merged,
-          input,
-          text,
-          () => !turn || this.engine.deliveryAllowed(turn),
-          turn?.pieces,
-        );
-      });
+          if (turn?.behavior === 'REACT' && turn.reactionKind === 'emoji' && input.react) {
+            try {
+              await input.react(text);
+              return 'reaction:' + input.id;
+            } catch (error) {
+              if (![10014, 50013].includes(Number((error as { code?: unknown }).code))) throw error;
+              if (!this.engine.deliveryAllowed(turn)) throw new DeliveryCancelled();
+              return input.send('알겠어.');
+            }
+          }
+          return sendChunks(
+            this.engine.outbox,
+            merged,
+            input,
+            text,
+            () => !this.stopped && (!turn || this.engine.deliveryAllowed(turn)),
+            turn?.pieces,
+          );
+        },
+        this.abort.signal,
+      );
     } finally {
       unsubscribe();
       typing?.stop();
+      if (typing) this.typingLeases.delete(typing);
+      this.subscriptions.delete(unsubscribe);
     }
-    if (turn) await sendFailure(this.engine, merged, turn, (text) => input.send(text));
+    if (turn && !this.stopped)
+      await sendFailure(this.engine, merged, turn, (text) => input.send(text));
     return turn;
   }
   stop() {
+    this.stopped = true;
+    this.abort.abort();
     this.bursts.cancel();
+    for (const typing of this.typingLeases) typing.stop();
+    this.typingLeases.clear();
+    for (const unsubscribe of this.subscriptions) unsubscribe();
+    this.subscriptions.clear();
+  }
+  async stopAndDrain() {
+    this.stop();
+    await Promise.allSettled(this.pendingMedia.values());
+  }
+  stats() {
+    return {
+      pending: this.pendingMedia.size,
+      typing: this.typingLeases.size,
+      subscriptions: this.subscriptions.size,
+      stopped: this.stopped,
+    };
   }
 }

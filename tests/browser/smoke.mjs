@@ -417,6 +417,21 @@ try {
   await page.getByLabel('운영 작업', { exact: true }).selectOption('');
   await page.getByRole('button', { name: '운영 필터 적용', exact: true }).click();
 
+  const instagramPlatform = page
+    .getByRole('heading', { name: 'instagram', exact: true })
+    .locator('..');
+  await instagramPlatform
+    .getByRole('button', { name: '연결 다시 시도 · 1초 후', exact: true })
+    .click();
+  await expect(
+    instagramPlatform.getByRole('button', { name: '플랫폼 중지', exact: true }),
+  ).toBeEnabled();
+  await expect(instagramPlatform).toContainText('unconfigured');
+  await instagramPlatform.getByRole('button', { name: '플랫폼 중지', exact: true }).click();
+  await expect(instagramPlatform).toContainText('입력·알림 중지');
+  await expect(page.getByRole('heading', { name: 'web', exact: true }).locator('..')).toContainText(
+    '입력·알림 사용',
+  );
   await expect(page.getByRole('heading', { name: '대화별 최종 적용값' })).toBeVisible();
   await page.getByRole('button', { name: '지금 백업', exact: true }).click();
   await expect(

@@ -14,6 +14,7 @@ import {
   Partials,
   type Message,
   type Interaction,
+  type ClientOptions,
 } from 'discord.js';
 import { DiscordAdapter, type DiscordPolicy } from './adapter.js';
 import type { Engine } from '../../../core/src/engine.js';
@@ -23,9 +24,12 @@ export async function connectDiscord(
   policy: DiscordPolicy,
   media?: MediaService,
   speech?: SpeechService,
+  signal?: AbortSignal,
+  runtime: { clientFactory?: (options: ClientOptions) => Client; burstDelayMs?: number } = {},
 ) {
-  const adapter = new DiscordAdapter(engine, policy, 1500, media);
-  const client = new Client({
+  signal?.throwIfAborted();
+  let adapter = new DiscordAdapter(engine, policy, runtime.burstDelayMs ?? 1500, media);
+  const client = (runtime.clientFactory ?? ((options) => new Client(options)))({
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildVoiceStates,
@@ -94,7 +98,41 @@ export async function connectDiscord(
         }
       },
     };
+  let completion: Promise<void> | undefined, rejectLogin: ((error: Error) => void) | undefined;
+  const stopConnection = () =>
+    (completion ??= (async () => {
+      stopping = true;
+      signal?.removeEventListener('abort', abortConnection);
+      adapter.stop();
+      await Promise.allSettled([
+        Promise.resolve().then(() => client.destroy()),
+        voice?.stopAll() ?? Promise.resolve(),
+      ]);
+      client.removeAllListeners();
+      announce.clear();
+      await adapter.stopAndDrain();
+      await Promise.allSettled([...jobs]);
+    })());
+  const abortConnection = () => {
+    rejectLogin?.(Error('Discord startup cancelled'));
+    void stopConnection();
+  };
+  signal?.addEventListener('abort', abortConnection, { once: true });
+  const restoreAdapter = () => {
+    if (stopping || !adapter.stats().stopped) return;
+    const command = adapter.voice;
+    adapter = new DiscordAdapter(engine, policy, runtime.burstDelayMs ?? 1500, media);
+    adapter.voice = command;
+  };
+  client.on(Events.ShardDisconnect, () => {
+    adapter.stop();
+    engine.cancelPlatform('discord');
+    void voice?.stopAll().catch(() => {});
+  });
+  client.on(Events.ShardResume, restoreAdapter);
+  client.on(Events.ShardReady, restoreAdapter);
   client.on(Events.VoiceStateUpdate, (_old, current) => {
+    if (stopping) return;
     const snapshot = voice?.snapshot(current.guild.id);
     if (!snapshot) return;
     const channel = current.guild.channels.cache.get(snapshot.channelId);
@@ -108,12 +146,13 @@ export async function connectDiscord(
     Events.MessageCreate,
     trackHandler(async (m: Message) => {
       if (!client.user || m.author.bot || m.system || m.author.system) return;
+      const connectionAdapter = adapter;
       try {
         const reference =
           m.reference?.messageId && m.reference.channelId === m.channelId
             ? await m.fetchReference().catch(() => undefined)
             : undefined;
-        await adapter.handle({
+        await connectionAdapter.handle({
           id: m.id,
           accountId: client.user.id,
           senderId: m.author.id,
@@ -144,6 +183,8 @@ export async function connectDiscord(
             if ('sendTyping' in m.channel) await m.channel.sendTyping();
           },
           send: async (text, reply = true) => {
+            if (stopping || connectionAdapter.stats().stopped)
+              throw Error('Discord connection stopped');
             const payload = {
               content: text,
               allowedMentions: { parse: [] as string[], repliedUser: false },
@@ -171,6 +212,8 @@ export async function connectDiscord(
               : channelSend();
           },
           sendFiles: async (text, files) => {
+            if (stopping || connectionAdapter.stats().stopped)
+              throw Error('Discord connection stopped');
             const payload = {
               content: text,
               files: files.map((f) => ({ attachment: Buffer.from(f.bytes), name: f.name })),
@@ -203,6 +246,7 @@ export async function connectDiscord(
     Events.InteractionCreate,
     trackHandler(async (interaction: Interaction) => {
       if (!interaction.isChatInputCommand() || !client.user) return;
+      const connectionAdapter = adapter;
       try {
         const input = {
           id: interaction.id,
@@ -230,11 +274,13 @@ export async function connectDiscord(
                 : interaction.member.roles.cache.map((r) => r.id)
               : [],
           send: async (text: string) => {
+            if (stopping || connectionAdapter.stats().stopped)
+              throw Error('Discord connection stopped');
             if (!interaction.deferred) await interaction.deferReply({ flags: 64 });
             return (await interaction.editReply(text)).id;
           },
         };
-        await adapter.command(
+        await connectionAdapter.command(
           input,
           slashCommand(interaction.commandName, interaction.options.getString('arguments') ?? ''),
         );
@@ -248,22 +294,33 @@ export async function connectDiscord(
   );
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
+    const login = client.login(token);
+    void login
+      .then(() => {
+        if (stopping) return client.destroy();
+      })
+      .catch(() => {});
     await Promise.race([
-      client.login(token),
+      login,
+      new Promise<never>((_resolve, reject) => {
+        rejectLogin = reject;
+      }),
       new Promise<never>((_, reject) => {
         deadline = setTimeout(() => reject(Error('Discord login timeout')), 15000);
       }),
     ]);
   } catch (error) {
-    adapter.stop();
-    client.destroy();
+    await stopConnection();
     throw error;
   } finally {
     clearTimeout(deadline);
+    rejectLogin = undefined;
   }
   return {
     client,
-    adapter,
+    get adapter() {
+      return adapter;
+    },
     sendRoom: async (room: Room, text: string) => {
       if (
         room.guildId
@@ -284,12 +341,6 @@ export async function connectDiscord(
       }
       return id;
     },
-    stop: async () => {
-      stopping = true;
-      adapter.stop();
-      client.destroy();
-      await voice?.stopAll();
-      await Promise.allSettled([...jobs]);
-    },
+    stop: stopConnection,
   };
 }

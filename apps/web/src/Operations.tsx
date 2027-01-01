@@ -213,6 +213,16 @@ export function OperationsPage() {
             <h2>{name}</h2>
             <span className="tag">{p.connection}</span>
             <p>{p.enabled ? '입력·알림 사용' : '입력·알림 중지'}</p>
+            {name !== 'web' && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void change(`/admin/platforms/${name}/reconnect`, 'POST', { delayMs: 1000 })
+                }
+              >
+                연결 다시 시도 · 1초 후
+              </button>
+            )}
             <button
               disabled={busy}
               onClick={() =>
