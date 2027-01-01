@@ -1,3 +1,6 @@
+import { MemoryService } from './memory.js';
+import { isMember } from './scopes.js';
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Repository, Member } from './ports.js';
 import type { ReadContext } from './scopes.js';
@@ -8,6 +11,8 @@ export interface Summary extends Memory {
   summaryType: 'dialogue' | 'joint';
   participants: string[];
   approvals: string[];
+  episodeType?: 'event' | 'agreement' | 'dialogue';
+  replaces?: string;
 }
 export class SummaryService {
   constructor(readonly store: Repository) {}
@@ -36,7 +41,25 @@ export class SummaryService {
       sources.map((s) => s.id),
     );
   }
-  propose(context: ReadContext, sourceIds: string[]) {
+  propose(
+    context: ReadContext,
+    sourceIds: string[],
+    options: { type?: 'event' | 'agreement' | 'dialogue'; replaces?: string } = {},
+  ) {
+    if (!isMember(this.store, context.room.id, context.actorId))
+      throw Error('Forbidden summary scope');
+    const type = z
+      .enum(['event', 'agreement', 'dialogue'])
+      .parse(options.type ?? (context.room.kind === 'group' ? 'event' : 'dialogue'));
+    if (options.replaces) {
+      const old = this.store.get<Summary>('summaries', options.replaces);
+      if (
+        !old ||
+        old.scopeId !== scopeFor(context.room) ||
+        !old.participants.includes(context.actorId)
+      )
+        throw Error('Invalid replaced summary');
+    }
     if (context.room.kind === 'temporary' || !sourceIds.length)
       throw Error('Invalid summary scope');
     const sources = sourceIds.map((id) => this.store.get<Turn>('turns', id));
@@ -80,13 +103,42 @@ export class SummaryService {
       summaryType: context.room.kind === 'group' ? 'joint' : 'dialogue',
       participants: [...new Set(participants)],
       approvals: [],
+      episodeType: type,
+      ...(options.replaces ? { replaces: options.replaces } : {}),
     };
     this.store.put('summaries', summary);
     return summary;
   }
-  approve(id: string, actorId: string) {
+  withdraw(id: string, actorId: string, now: number, cancel = false) {
+    const s = this.store.get<Summary>('summaries', id),
+      roomId = s ? JSON.parse(s.scopeId)[2] : undefined;
+    if (
+      !s ||
+      !s.participants.includes(actorId) ||
+      !isMember(this.store, roomId, actorId) ||
+      !['candidate', 'approved'].includes(s.status)
+    )
+      throw Error('Forbidden summary withdrawal');
+    return this.store.transaction(() => {
+      new MemoryService(this.store).invalidate(roomId, [], s.id, now);
+      const next = {
+        ...s,
+        approvals: s.approvals.filter((a) => a !== actorId),
+        status: cancel ? 'cancelled' : 'candidate',
+      };
+      this.store.put('summaries', next);
+      return next;
+    });
+  }
+  approve(id: string, actorId: string, now?: number) {
     const s = this.store.get<Summary>('summaries', id);
-    if (!s || !s.participants.includes(actorId) || s.status !== 'candidate')
+    if (
+      !s ||
+      !s.participants.includes(actorId) ||
+      !isMember(this.store, JSON.parse(s.scopeId)[2], actorId) ||
+      (now !== undefined && s.expiresAt <= now) ||
+      s.status !== 'candidate'
+    )
       throw Error('Forbidden summary approval');
     const approvals = [...new Set([...s.approvals, actorId])];
     const next = {
@@ -94,6 +146,18 @@ export class SummaryService {
       approvals,
       status: s.participants.every((p) => approvals.includes(p)) ? 'approved' : 'candidate',
     };
+    if (next.status === 'approved' && s.replaces) {
+      const old = this.store.get<Summary>('summaries', s.replaces);
+      if (old) {
+        new MemoryService(this.store).invalidate(
+          JSON.parse(s.scopeId)[2],
+          [],
+          old.id,
+          now ?? s.createdAt,
+        );
+        this.store.put('summaries', { ...old, status: 'superseded' });
+      }
+    }
     this.store.put('summaries', next);
     return next;
   }

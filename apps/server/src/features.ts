@@ -327,9 +327,36 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         .filter((s) => s.scopeId === scopeFor(ctx.room) && s.status !== 'deleted'),
     );
   });
-  app.post('/api/v1/summaries/:id/approve', (req, res) =>
-    res.json(new SummaryService(store).approve(param(req, 'id'), req.user!.id)),
-  );
+  app.post('/api/v1/summaries', (req, res) => {
+    const input = z
+      .object({
+        roomId: z.string(),
+        sourceIds: z.array(z.string()).min(1).max(50),
+        type: z.enum(['event', 'agreement', 'dialogue']).optional(),
+        replaces: z.string().optional(),
+      })
+      .strict()
+      .parse(req.body);
+    res
+      .status(201)
+      .json(
+        new SummaryService(store).propose(context(deps, req, input.roomId), input.sourceIds, input),
+      );
+  });
+  for (const action of ['approve', 'withdraw', 'cancel'] as const)
+    app.post('/api/v1/summaries/:id/' + action, (req, res) => {
+      const summary = store.get<Summary>('summaries', param(req, 'id'));
+      if (!summary) throw new ApiError(404, 'Summary not found');
+      const ctx = context(deps, req, JSON.parse(summary.scopeId)[2]);
+      if (summary.rating > ctx.cap || summary.expiresAt <= ctx.now)
+        throw new ApiError(404, 'Summary not available');
+      const service = new SummaryService(store);
+      res.json(
+        action === 'approve'
+          ? service.approve(summary.id, req.user!.id, ctx.now)
+          : service.withdraw(summary.id, req.user!.id, ctx.now, action === 'cancel'),
+      );
+    });
   app.get('/api/v1/schedules', (req, res) =>
     res.json(store.list<Schedule>('schedules').filter((s) => s.ownerId === req.user!.id)),
   );
