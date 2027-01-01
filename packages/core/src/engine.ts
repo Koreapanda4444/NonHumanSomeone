@@ -1,3 +1,4 @@
+import { participantsReference } from './participants.js';
 import { InteractionHistory } from './interaction-history.js';
 import { ConversationPreferences } from './conversation-preferences.js';
 import { emotionExpression, emotionStyle, emotionPolish } from './emotion-expression.js';
@@ -818,6 +819,8 @@ export class Engine {
                     }) +
                     '\n' +
                     consistencyGuidance(actorFor(this.store, e), room.characterId) +
+                    '\n' +
+                    participantsReference(this.store, e, room, history) +
                     '\n' +
                     repetitionGuidance(previousReplies) +
                     (personalStyle.jokes
