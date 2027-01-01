@@ -1,3 +1,4 @@
+import { Pricebook } from './pricing.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Repository } from './ports.js';
@@ -54,6 +55,7 @@ export interface UsageRecord extends UsageObservation {
   kind?: string;
   seconds?: number;
   attempt?: number;
+  priceVersionId?: string | null;
 }
 export class UsageLedger {
   constructor(
@@ -93,6 +95,13 @@ export class UsageLedger {
       seconds: input.seconds,
       attempt: input.attempt,
       ...usageObservationSchema.parse(observation),
+      priceVersionId:
+        new Pricebook(this.store).lookup(
+          input.providerId ?? input.provider,
+          input.model,
+          input.task,
+          this.now(),
+        )?.id ?? null,
     };
     this.store.put('usage', row);
     return row;

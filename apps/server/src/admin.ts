@@ -1,3 +1,4 @@
+import { Pricebook } from '../../../packages/core/src/pricing.js';
 import { usageTotals, type UsageRecord } from '../../../packages/core/src/usage.js';
 import { ModelRoutes } from '../../../packages/core/src/model-routing.js';
 import {
@@ -32,6 +33,44 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/pricing', owner, (_req, res) => res.json(new Pricebook(store).list()));
+  app.post('/api/v1/admin/pricing', owner, (req, res) =>
+    res.status(201).json(new Pricebook(store, deps.now ?? Date.now).add(req.body)),
+  );
+  const costs = (rows: UsageRecord[], timezone: string) => {
+    const prices = new Pricebook(store);
+    const group = (period: 'day' | 'month') =>
+      prices.groups(rows, timezone, period).map((g) => ({
+        period: g.period,
+        usage: usageTotals(g.rows),
+        estimated: prices.aggregate(g.rows),
+      }));
+    return {
+      timezone,
+      usage: usageTotals(rows),
+      estimated: prices.aggregate(rows),
+      daily: group('day'),
+      monthly: group('month'),
+    };
+  };
+  app.get('/api/v1/admin/costs', owner, (req, res) =>
+    res.json(
+      costs(
+        store.list<UsageRecord>('usage'),
+        timezoneSchema.parse(
+          req.query.timezone ?? new Timezones(store).forActor(req.user!.id).timezone,
+        ),
+      ),
+    ),
+  );
+  app.get('/api/v1/usage/costs', (req, res) =>
+    res.json(
+      costs(
+        store.list<UsageRecord>('usage').filter((u) => u.actorId === req.user!.id),
+        new Timezones(store).forActor(req.user!.id).timezone,
+      ),
+    ),
+  );
   app.get('/api/v1/admin/models/routes', owner, (_req, res) =>
     res.json(new ModelRoutes(store).defaults()),
   );

@@ -1,3 +1,4 @@
+import { Pricing } from './Pricing.js';
 import { ImageSettings } from './ImageSettings.js';
 import { useTimezone } from './Timezone.js';
 import { useEffect, useState } from 'react';
@@ -352,6 +353,7 @@ export function OperationsPage() {
           이미지 생성 사용
         </label>
       </section>
+      <Pricing />
       <ImageSettings />
       <section className="card">
         <h2>전송 기록</h2>
