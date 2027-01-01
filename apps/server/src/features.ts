@@ -179,6 +179,9 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     const room = roomAccess(deps, req);
     res.json({
       room,
+      memoryExtraction: store.get('settings', 'memory-extraction:' + room.id) ?? {
+        value: { enabled: false, maxCandidates: 3 },
+      },
       composition: compositionSettings(store, room.id),
       effective: effectiveSettings(store, room, chars.revision(room.characterId, room.revision)),
       style: store.get('settings', 'room-style:' + room.id),
@@ -196,6 +199,13 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         enabled: z.boolean().optional(),
         participation: z.boolean().optional(),
         composition: compositionSchema.partial().optional(),
+        memoryExtraction: z
+          .object({
+            enabled: z.boolean(),
+            maxCandidates: z.number().int().min(1).max(5).default(3),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .parse(req.body);
@@ -207,6 +217,11 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         ...(input.rating !== undefined ? { rating: input.rating } : {}),
         policyVersion: current.policyVersion + 1,
       });
+      if (input.memoryExtraction)
+        store.put('settings', {
+          id: 'memory-extraction:' + room.id,
+          value: input.memoryExtraction,
+        });
       if (input.composition)
         store.put('settings', {
           id: 'message-composition:' + room.id,

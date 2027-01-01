@@ -84,6 +84,54 @@ export class MemoryService {
     });
     return memory;
   }
+  extract(context: ReadContext, sourceId: string, maxCandidates = 3) {
+    z.number().int().min(1).max(5).parse(maxCandidates);
+    const source = this.store.get<Turn>('turns', sourceId);
+    if (
+      !source ||
+      source.role !== 'user' ||
+      (source.actorId ?? source.senderId) !== context.actorId ||
+      source.roomId !== context.room.id ||
+      source.segment !== context.room.segment ||
+      source.deleted ||
+      source.status !== 'sent' ||
+      source.expiresAt <= context.now
+    )
+      throw Error('Invalid extraction source');
+    const texts = source.text
+      .slice(0, 2000)
+      .split(/[.!?\n]+/u)
+      .map((t) => t.trim())
+      .filter(
+        (t) =>
+          /^(?:나는|난|내가|내 |제가|저는|저의)/u.test(t) &&
+          !/^(?:내|저의) (?:친구|가족|동생|형|엄마|아빠)/u.test(t) &&
+          /좋아|싫어|선호|살아|이름|생일|취미|계획|만들/u.test(t),
+      )
+      .slice(0, maxCandidates);
+    return this.store.transaction(() =>
+      texts.flatMap((text) => {
+        if (
+          this.store
+            .list<Memory>('memories')
+            .some(
+              (m) =>
+                m.ownerId === context.actorId &&
+                m.scopeId === scopeFor(context.room) &&
+                m.sourceIds.includes(sourceId) &&
+                m.text === text &&
+                ['candidate', 'approved'].includes(m.status),
+            )
+        )
+          return [];
+        return [
+          this.propose(context, text, [sourceId], false, [], {
+            type: /좋아|싫어|선호/u.test(text) ? 'preference' : 'fact',
+          }),
+        ];
+      }),
+    );
+  }
   invalidate(roomId: string, sourceIds: string[], memoryId: string, now: number) {
     for (const state of this.store.list<{ id: string; roomId?: string }>('interaction_states'))
       if (state.id.startsWith('conversation:') && state.roomId === roomId)

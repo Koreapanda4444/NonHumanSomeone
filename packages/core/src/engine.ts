@@ -731,6 +731,16 @@ export class Engine {
             interpreted.text,
             [character.id, character.name, ...character.aliases],
           );
+        const extraction = this.store.get<{
+          id: string;
+          value: { enabled: boolean; maxCandidates: number };
+        }>('settings', 'memory-extraction:' + room.id)?.value;
+        if (extraction?.enabled && user.status === 'sent' && !e.regeneratedFrom)
+          new MemoryService(this.store).extract(
+            { actorId: actorFor(this.store, e), room, now: at, cap },
+            user.id,
+            extraction.maxCandidates,
+          );
         const memories = new MemoryService(this.store).search(
           {
             actorId: actorFor(this.store, e),
