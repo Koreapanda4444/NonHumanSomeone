@@ -134,3 +134,56 @@ test('C141 image provider model options and limit are independent from text sett
     store.close();
   }
 });
+test('C143a persisted disabled image selection remains disabled after restart despite configured environment credentials', async () => {
+  const store = new SqliteRepository(),
+    engine = new Engine(store, new MockProvider()),
+    env = {
+      IMAGE_PROVIDER: 'openai',
+      IMAGE_MODEL: 'synthetic',
+      OPENAI_IMAGE_API_KEY: 'synthetic',
+      IMAGE_ENABLED: 'true',
+    };
+  const media = new MediaService(store, {
+    name: 'mock',
+    put: async () => {},
+    get: async () => Buffer.alloc(0),
+    remove: async () => {},
+  });
+  let calls = 0;
+  const transport: typeof fetch = async () => {
+    calls++;
+    throw Error('must not call');
+  };
+  try {
+    const first = configureImages(engine, media, false, env, transport);
+    assert.equal(first.provider?.name, 'openai');
+    first.management!.update({
+      provider: 'disabled',
+      model: '',
+      format: 'auto',
+      size: 'auto',
+      dailyLimit: 3,
+    });
+    const after = configureImages(engine, media, false, env, transport);
+    assert.equal(after.provider, undefined);
+    assert.equal(after.dailyLimit, 3);
+    assert.equal(
+      store.get<{ id: string; configured: boolean }>('settings', 'image-runtime')?.configured,
+      false,
+    );
+    const event = incomingSchema.parse({
+      platform: 'web',
+      accountId: 'local',
+      senderId: 'u',
+      roomId: 'r',
+      eventId: 'disabled-after-restart',
+      occurredAt: Date.now(),
+      text: '풍경 그림 만들어줘',
+    });
+    assert.match((await engine.receive(event))!.text, /꺼져/);
+    assert.equal(calls, 0);
+  } finally {
+    await engine.shutdown();
+    store.close();
+  }
+});

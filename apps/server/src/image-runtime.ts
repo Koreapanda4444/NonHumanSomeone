@@ -96,6 +96,9 @@ export function configureImages(
       dailyLimit: controller.dailyLimit,
     },
   );
+  controller.provider = undefined;
+  controller.defaults = { format: current.format, size: current.size };
+  controller.dailyLimit = current.dailyLimit;
   if (current.provider !== 'disabled') {
     try {
       controller.provider = build(current.provider, current.model);
@@ -105,6 +108,11 @@ export function configureImages(
       controller.provider = undefined;
     }
   }
+  engine.store.put('settings', {
+    id: 'image-runtime',
+    configured: Boolean(controller.provider),
+    provider: current.provider,
+  });
   controller.management = {
     read: () => ({
       current,
