@@ -60,7 +60,7 @@ export class GovernedProvider implements TextProvider {
       try {
         const result = await this.provider.generate(request);
         this.store.put('usage', { ...usage, tokens: result.tokens, status: 'success' });
-        if (input.purpose === 'classification') return result;
+        if (input.purpose && input.purpose !== 'text') return result;
         if (!result.text.trim() || result.incomplete || incomplete(result.text)) {
           if (repair || attempt === 2) throw new ProviderError('invalid_response');
           repair = true;

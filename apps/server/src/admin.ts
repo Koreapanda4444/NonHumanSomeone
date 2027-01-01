@@ -1,3 +1,4 @@
+import { ModelRoutes } from '../../../packages/core/src/model-routing.js';
 import {
   compatibleConnection,
   compatibleConnectionSchema,
@@ -30,6 +31,14 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/models/routes', owner, (_req, res) =>
+    res.json(new ModelRoutes(store).defaults()),
+  );
+  app.put('/api/v1/admin/models/routes', owner, (req, res) => {
+    const next = new ModelRoutes(store).setDefaults(req.body);
+    permissionChange(store);
+    res.json(next);
+  });
   app.get('/api/v1/admin/models/compatible', owner, (_req, res) =>
     res.json({
       configuration: compatibleConnection(store) ?? null,

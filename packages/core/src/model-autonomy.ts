@@ -58,6 +58,17 @@ export class ModelAssistedAutonomy implements AutonomyPort {
       const output = await Promise.race([
         this.provider.generate({
           purpose: 'classification',
+          context: {
+            requestId:
+              JSON.stringify([input.event.platform, input.event.accountId, input.event.eventId]) +
+              ':classification',
+            actorId: input.context.speakerId,
+            roomId: input.room.id,
+            characterId: input.room.characterId,
+            revision: input.room.revision,
+            models: input.character.models,
+            temporary: input.room.kind === 'temporary',
+          },
           maxTokens: 80,
           signal: abort.signal,
           system:

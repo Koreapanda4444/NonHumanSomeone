@@ -1,3 +1,4 @@
+import { characterModelsSchema, ModelRoutes } from './model-routing.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Room, Repository } from './ports.js';
@@ -59,6 +60,7 @@ export const characterSchema = z
         relation: z.enum(['up', 'same', 'down']),
       })
       .strict(),
+    models: characterModelsSchema.optional(),
     presentation: z
       .object({
         avatarMediaId: z.string().uuid().nullable().default(null),
@@ -101,6 +103,7 @@ export class CharacterCatalog {
   constructor(readonly store: Repository) {}
   create(value: unknown) {
     const c = characterSchema.parse(value);
+    if (c.models) new ModelRoutes(this.store).validate(c.models);
     if (this.store.get('characters', c.id)) throw Error('Duplicate character ID');
     const record: CharacterRecord = { ...c, revision: 1, active: true };
     this.store.put('characters', record);
@@ -109,6 +112,7 @@ export class CharacterCatalog {
   }
   publish(id: string, value: unknown) {
     const c = characterSchema.parse(value);
+    if (c.models) new ModelRoutes(this.store).validate(c.models);
     if (c.id !== id) throw Error('Character ID is immutable');
     const old = this.get(id);
     const record = { ...c, revision: old.revision + 1, active: old.active };

@@ -60,7 +60,7 @@ export class SummaryService {
         .update(JSON.stringify(sources.map((t) => [t.id, t.actorId ?? t.senderId, t.role, t.text])))
         .digest('hex');
       if (
-        previous?.sourceFingerprint === fingerprint ||
+        (previous?.sourceFingerprint === fingerprint && previous.status !== 'failed') ||
         previous?.status === 'cancelled' ||
         (previous?.status === 'deleted' && previous.invalidationReason !== 'source_changed')
       )
@@ -71,7 +71,9 @@ export class SummaryService {
       }
       this.store.transaction(() => {
         if (previous) {
-          new MemoryService(this.store).invalidate(context.room.id, [], previous.id, context.now);
+          new MemoryService(this.store).invalidate(context.room.id, [], previous.id, context.now, {
+            preserveSegment: true,
+          });
           this.store.put('summaries', { ...previous, status: 'superseded', text: '' });
         }
         const summary = this.propose(

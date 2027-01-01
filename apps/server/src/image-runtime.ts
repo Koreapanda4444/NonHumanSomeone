@@ -183,6 +183,14 @@ export function configureImages(
       }
     });
   engine.options.prepare = (event, actor, room, signal) =>
-    prepareAttachments(media, event, actor, room, engine.provider.supportsVision === true, signal);
+    prepareAttachments(
+      media,
+      event,
+      actor,
+      room,
+      engine.provider.capabilities?.({ characterId: room.characterId, revision: room.revision })
+        .vision ?? engine.provider.supportsVision === true,
+      signal,
+    );
   return controller;
 }

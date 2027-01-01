@@ -153,7 +153,13 @@ export class MemoryService {
       }),
     );
   }
-  invalidate(roomId: string, sourceIds: string[], memoryId: string, now: number) {
+  invalidate(
+    roomId: string,
+    sourceIds: string[],
+    memoryId: string,
+    now: number,
+    options: { preserveSegment?: boolean } = {},
+  ) {
     this.store.remove('settings', 'memory-vector:' + memoryId);
     const original =
         this.store.get<Memory>('memories', memoryId) ??
@@ -242,7 +248,7 @@ export class MemoryService {
     if (room)
       this.store.put('rooms', {
         ...room,
-        segment: room.kind === 'group' ? room.segment : randomUUID(),
+        segment: room.kind === 'group' || options.preserveSegment ? room.segment : randomUUID(),
         policyVersion: room.policyVersion + 1,
       });
   }

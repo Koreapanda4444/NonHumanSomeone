@@ -22,7 +22,10 @@ export const modelProviderSchema = z.enum([
 ]);
 export const modelEntrySchema = z
   .object({
-    id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+    id: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,63}$/)
+      .refine((v) => !['local', 'inherit'].includes(v), 'Reserved route name'),
     provider: modelProviderSchema,
     modelId: z
       .string()

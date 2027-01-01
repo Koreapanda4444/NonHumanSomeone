@@ -1,3 +1,4 @@
+import { configuredModels } from './model-runtime.js';
 import { compatibleConnectionSchema } from '../../../packages/core/src/compatible-models.js';
 import { ollamaConnectionSchema } from '../../../packages/core/src/local-models.js';
 import { ModelCatalog } from '../../../packages/core/src/models.js';
@@ -81,16 +82,11 @@ export async function start() {
           stream: config.compatibleStream,
         }),
       });
-    const engine = new Engine(
-      store,
-      new GovernedProvider(createProvider(config, undefined, store), store, config.DAILY_CALLS),
-      undefined,
-      {
-        historyLimit: config.HISTORY_LIMIT,
-        ttlDays: config.MEMORY_TTL_DAYS,
-        embeddings: () => configuredEmbedding(store),
-      },
-    );
+    const engine = new Engine(store, configuredModels(store, config), undefined, {
+      historyLimit: config.HISTORY_LIMIT,
+      ttlDays: config.MEMORY_TTL_DAYS,
+      embeddings: () => configuredEmbedding(store),
+    });
     new ModelCatalog(store).syncText(engine.provider);
     lifecycle.onClose(() => engine.shutdown());
     lifecycle.abort.signal.addEventListener('abort', () => engine.beginShutdown(), { once: true });

@@ -1,3 +1,4 @@
+import { ModelJobs } from '../../../packages/core/src/model-jobs.js';
 import { Reactions, reactionAssetsSchema } from '../../../packages/core/src/reactions.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 import { localCandidates, parseRelativeTime } from '../../../packages/core/src/relative-time.js';
@@ -153,6 +154,13 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         );
         if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
         const output = await engine.provider.generate({
+          purpose: 'text',
+          context: {
+            requestId: 'preview:' + crypto.randomUUID(),
+            actorId: req.user!.id,
+            characterId: definition.id,
+            models: definition.models,
+          },
           system: instructions(definition, {}, cap, { text, referenceChars: text.length }),
           messages: [{ role: 'user', content: text }],
           maxTokens: 700,
@@ -467,8 +475,17 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     memories.delete(ctx, m.id);
     res.json({ ok: true });
   });
-  app.post('/api/v1/rooms/:id/summaries/refresh', (req, res) =>
-    res.json(new SummaryService(store).refresh(context(deps, req, param(req, 'id')), true)),
+  app.post(
+    '/api/v1/rooms/:id/summaries/refresh',
+    tracked(deps, async (req, res) =>
+      res.json(
+        await new ModelJobs(store, engine.provider, engine.clock).refresh(
+          context(deps, req, param(req, 'id')),
+          true,
+          deps.signal,
+        ),
+      ),
+    ),
   );
   app.get('/api/v1/summaries', (req, res) => {
     const ctx = context(deps, req, z.string().parse(req.query.roomId));
@@ -484,22 +501,31 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         ),
     );
   });
-  app.post('/api/v1/summaries', (req, res) => {
-    const input = z
-      .object({
-        roomId: z.string(),
-        sourceIds: z.array(z.string()).min(1).max(50),
-        type: z.enum(['event', 'agreement', 'dialogue']).optional(),
-        replaces: z.string().optional(),
-      })
-      .strict()
-      .parse(req.body);
-    res
-      .status(201)
-      .json(
-        new SummaryService(store).propose(context(deps, req, input.roomId), input.sourceIds, input),
-      );
-  });
+  app.post(
+    '/api/v1/summaries',
+    tracked(deps, async (req, res) => {
+      const input = z
+        .object({
+          roomId: z.string(),
+          sourceIds: z.array(z.string()).min(1).max(50),
+          type: z.enum(['event', 'agreement', 'dialogue']).optional(),
+          replaces: z.string().optional(),
+        })
+        .strict()
+        .parse(req.body);
+      const ctx = context(deps, req, input.roomId),
+        draft = new SummaryService(store).propose(ctx, input.sourceIds, input);
+      res
+        .status(201)
+        .json(
+          await new ModelJobs(store, engine.provider, engine.clock).summarize(
+            ctx,
+            draft,
+            deps.signal,
+          ),
+        );
+    }),
+  );
   for (const action of ['approve', 'withdraw', 'cancel'] as const)
     app.post('/api/v1/summaries/:id/' + action, (req, res) => {
       const summary = store.get<Summary>('summaries', param(req, 'id'));

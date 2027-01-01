@@ -50,6 +50,7 @@ const definition = (c: Record): Character => ({
   traits: c.traits,
   style: c.style,
   presentation: c.presentation,
+  models: c.models,
   language: c.language,
   rating: c.rating,
   examples: c.examples,

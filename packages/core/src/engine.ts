@@ -1,3 +1,4 @@
+import { ModelJobs } from './model-jobs.js';
 import { Reactions } from './reactions.js';
 import { timeReference } from './time-context.js';
 import { MemoryIndex } from './embeddings.js';
@@ -784,12 +785,6 @@ export class Engine {
           id: string;
           value: { enabled: boolean; maxCandidates: number };
         }>('settings', 'memory-extraction:' + room.id)?.value;
-        if (extraction?.enabled && user.status === 'sent' && !e.regeneratedFrom)
-          new MemoryService(this.store).extract(
-            { actorId: actorFor(this.store, e), room, now: at, cap },
-            user.id,
-            extraction.maxCandidates,
-          );
         const memories = await new MemoryIndex(
           this.store,
           this.options.embeddings?.(),
@@ -872,6 +867,23 @@ export class Engine {
         parentSignal?.addEventListener('abort', parentAbort, { once: true });
         this.controllers.set(turn.id, abort);
         try {
+          if (extraction?.enabled && user.status === 'sent' && !e.regeneratedFrom) {
+            try {
+              await new ModelJobs(this.store, this.provider, this.clock).extract(
+                { actorId: actorFor(this.store, e), room, now: at, cap },
+                user.id,
+                extraction.maxCandidates,
+                abort.signal,
+              );
+            } catch {
+              this.store.put('audit', {
+                id: 'extraction:' + record.id,
+                category: 'memory_extraction_failed',
+                at: this.clock.now(),
+              });
+            }
+            abort.signal.throwIfAborted();
+          }
           if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
           if (!permitted(e.text, cap)) throw Error('rating_input');
           const files =
@@ -928,6 +940,16 @@ export class Engine {
                 : (image ??
                   (diagnostics.generated(diagnosticId),
                   await this.provider.generate({
+                    purpose: 'text',
+                    context: {
+                      requestId: record.id + ':text',
+                      actorId: actorFor(this.store, e),
+                      roomId: room.id,
+                      characterId: room.characterId,
+                      revision: room.revision,
+                      models: character.models,
+                      temporary: room.kind === 'temporary',
+                    },
                     system:
                       instructions(character, selectedStyle, cap, {
                         text: e.text,
@@ -1149,12 +1171,19 @@ export class Engine {
           this.conversations.delivered(e, room, character, at, turn.text);
 
         if (turn.status === 'sent')
-          new SummaryService(this.store).consider({
-            actorId: actorFor(this.store, e),
-            room,
-            now: at,
-            cap,
-          });
+          try {
+            await new ModelJobs(this.store, this.provider, this.clock).refresh(
+              { actorId: actorFor(this.store, e), room, now: at, cap },
+              false,
+              parentSignal,
+            );
+          } catch {
+            this.store.put('audit', {
+              id: 'summary:' + record.id,
+              category: 'summary_generation_failed',
+              at: this.clock.now(),
+            });
+          }
         return turn;
       },
       (record) => this.accepted(record),

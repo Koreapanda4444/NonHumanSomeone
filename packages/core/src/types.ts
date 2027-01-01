@@ -93,8 +93,18 @@ export const systemClock: Clock = { now: () => Date.now() };
 export const eventKey = (e: IncomingEvent) => JSON.stringify([e.platform, e.accountId, e.eventId]);
 export const roomKey = (e: IncomingEvent) =>
   JSON.stringify([e.platform, e.accountId, e.roomId, e.threadId ?? '']);
+export interface ModelContext {
+  requestId?: string;
+  actorId?: string;
+  roomId?: string;
+  characterId?: string;
+  revision?: number;
+  models?: import('./model-routing.js').CharacterModels;
+  temporary?: boolean;
+}
 export interface ModelInput {
-  purpose?: 'classification';
+  purpose?: 'text' | 'classification' | 'summary' | 'extraction';
+  context?: ModelContext;
   system: string;
   messages: { role: 'user' | 'assistant'; content: string; senderId?: string }[];
   maxTokens: number;
@@ -116,6 +126,12 @@ export interface TextProvider {
   modelId?: string;
   supportsVision?: boolean;
   supportsStreaming?: boolean;
+  capabilities?(context?: ModelContext): {
+    vision: boolean;
+    stream: boolean;
+    contextTokens: number;
+    maxOutputTokens: number;
+  };
   stream?(input: ModelInput): AsyncGenerator<ModelChunk, ModelOutput>;
   generate(input: ModelInput): Promise<ModelOutput>;
 }
