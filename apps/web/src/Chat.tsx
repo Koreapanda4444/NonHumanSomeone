@@ -19,6 +19,12 @@ export interface Turn {
   imported?: boolean;
   timestampPrecision?: 'record';
   actorId?: string;
+  imageGeneration?: {
+    status:
+      'awaiting_confirmation' | 'queued' | 'generating' | 'succeeded' | 'cancelled' | 'failed';
+    rootRequestId: string;
+    parentTurnId?: string;
+  };
   confirmation?: { kind: 'image'; text: string };
   attachments?: { id: string; mime: string; name: string }[];
 }
@@ -291,6 +297,22 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                 </a>
               </div>
             ))}
+            {t.imageGeneration && (
+              <p role="status">
+                이미지:{' '}
+                {
+                  {
+                    awaiting_confirmation: '확인 대기',
+                    queued: '대기',
+                    generating: '생성 중',
+                    succeeded: '생성 완료',
+                    cancelled: '취소됨',
+                    failed: '생성 실패',
+                  }[t.imageGeneration.status]
+                }
+                {t.imageGeneration.parentTurnId ? ' · 이전 이미지 요청에 연결됨' : ''}
+              </p>
+            )}
             {t.confirmation && (
               <button onClick={() => void confirmImage(t)}>확인 · 이미지 생성</button>
             )}

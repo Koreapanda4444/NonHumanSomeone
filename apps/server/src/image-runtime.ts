@@ -41,7 +41,7 @@ export function configureImages(
     undefined,
     Number.isInteger(daily) && daily > 0 ? daily : 10,
   );
-  engine.options.image = (event, room, signal) =>
+  engine.options.image = (event, room, signal, job) =>
     controller.handle({
       actorId: actorFor(engine.store, event),
       room,
@@ -49,6 +49,7 @@ export function configureImages(
       confirmed: event.imageConfirmed,
       platform: event.platform,
       signal,
+      job,
       deliverySupported: event.platform !== 'instagram' || instagramImages,
       cap: ceiling(
         room.rating,

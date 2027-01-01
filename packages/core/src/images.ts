@@ -56,9 +56,22 @@ export function imageIntent(text: string): ImageIntent {
     subject: portrait ? 'character' : 'scene',
   };
 }
+export interface ImageGeneration {
+  requestId: string;
+  rootRequestId: string;
+  parentTurnId?: string;
+  status: 'awaiting_confirmation' | 'queued' | 'generating' | 'succeeded' | 'cancelled' | 'failed';
+}
+export interface ImageJobContext {
+  requestId: string;
+  rootRequestId?: string;
+  parentTurnId?: string;
+  onState?: (state: ImageGeneration) => void;
+}
 export interface ImageResult {
   text: string;
   tokens: number;
+  generation?: ImageGeneration;
   attachmentIds?: string[];
   confirmation?: { kind: 'image'; text: string };
 }
@@ -85,9 +98,22 @@ export class ImageController {
     deliverySupported: boolean;
     signal?: AbortSignal;
     options?: Partial<ImageOptions>;
+    job?: ImageJobContext;
   }): Promise<ImageResult | undefined> {
     const intent = imageIntent(input.text);
     if (intent.kind === 'none') return;
+    const requestId = input.job?.requestId ?? crypto.randomUUID(),
+      rootRequestId = input.job?.rootRequestId ?? requestId;
+    const state = (status: ImageGeneration['status']) => {
+      const value: ImageGeneration = {
+        requestId,
+        rootRequestId,
+        parentTurnId: input.job?.parentTurnId,
+        status,
+      };
+      input.job?.onState?.(value);
+      return value;
+    };
     if (!input.deliverySupported)
       return {
         text: '이 플랫폼의 이미지 전송 조건을 먼저 확인해야 해. 아직 이미지를 생성하지 않았어.',
@@ -106,6 +132,7 @@ export class ImageController {
             : '이미지를 생성하길 원하는 거야? 확인한 뒤에 만들게.',
         tokens: 0,
         confirmation: { kind: 'image', text: input.text },
+        generation: state('awaiting_confirmation'),
       };
     if (!permitted(intent.kind === 'alternative' ? intent.prompt : input.text, input.cap))
       return { text: '이 대화의 표현 범위 안에서 요청을 바꿔줘.', tokens: 0 };
@@ -133,7 +160,10 @@ export class ImageController {
         kind: 'image',
       });
     });
+    state('queued');
     try {
+      input.signal?.throwIfAborted();
+      state('generating');
       const character =
         intent.subject === 'character' &&
         this.store.get('character_revisions', input.room.characterId + ':' + input.room.revision)
@@ -171,18 +201,24 @@ export class ImageController {
         status: 'success',
         kind: 'image',
       });
-      return { text: '이미지를 만들었어.', tokens: 0, attachmentIds: [mediaId] };
+      return {
+        text: '이미지를 만들었어.',
+        tokens: 0,
+        attachmentIds: [mediaId],
+        generation: state('succeeded'),
+      };
     } catch {
       this.store.put('usage', {
         id,
         provider: provider.name + ':image',
         at,
         tokens: 0,
-        status: 'failed',
+        status: input.signal?.aborted ? 'cancelled' : 'failed',
         kind: 'image',
         category: 'generation_failed',
       });
       return {
+        generation: state(input.signal?.aborted ? 'cancelled' : 'failed'),
         text: '이미지를 만들지 못했어. 설정이나 공급자 상태를 확인한 뒤 다시 시도해줘.',
         tokens: 0,
       };

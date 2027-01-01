@@ -65,6 +65,7 @@ export interface Turn extends Message {
   reasonCode?: string;
   attachmentIds?: string[];
   confirmation?: ImageConfirmation;
+  imageGeneration?: import('./images.js').ImageGeneration;
   regeneratedFrom?: string;
   imported?: boolean;
   timestampPrecision?: 'record';
@@ -108,6 +109,7 @@ export class Engine {
         event: IncomingEvent,
         room: Room,
         signal: AbortSignal,
+        job?: import('./images.js').ImageJobContext,
       ) => Promise<import('./images.js').ImageResult | undefined>;
       prepare?: (
         event: IncomingEvent,
@@ -870,7 +872,25 @@ export class Engine {
             decision.action === 'react' || files?.blocked
               ? undefined
               : (confirmation?.result ??
-                (await this.options.image?.(confirmation?.event ?? e, room, abort.signal)));
+                (await this.options.image?.(confirmation?.event ?? e, room, abort.signal, {
+                  requestId: record.id,
+                  rootRequestId:
+                    imageFollowup?.turn.imageGeneration?.rootRequestId ??
+                    (e.regeneratedFrom
+                      ? this.findTurn(e.regeneratedFrom)?.imageGeneration?.rootRequestId
+                      : undefined),
+                  parentTurnId: imageFollowup?.turn.id ?? e.regeneratedFrom,
+                  onState: (imageGeneration) => {
+                    turn = { ...turn, imageGeneration };
+                    this.store.put('turns', turn);
+                    this.emit({
+                      roomId: room.id,
+                      turnId: turn.id,
+                      status: turn.status,
+                      at: this.clock.now(),
+                    });
+                  },
+                })));
           let output =
             decision.action === 'react'
               ? { text: '👍', tokens: 0 }
@@ -975,6 +995,7 @@ export class Engine {
           this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
           turn = {
             ...turn,
+            ...(image?.generation ? { imageGeneration: image.generation } : {}),
             ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
             ...(image?.confirmation
               ? {
