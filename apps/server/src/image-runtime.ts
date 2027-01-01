@@ -1,3 +1,4 @@
+import { Reactions } from '../../../packages/core/src/reactions.js';
 import {
   imageConfigurationSchema,
   type ImageConfiguration,
@@ -148,6 +149,20 @@ export function configureImages(
           'user-rating:' + actorFor(engine.store, event),
         )?.value ?? 0,
       ),
+    });
+  engine.options.reaction = (event, actor, room) =>
+    new Reactions(engine.store).choose(actor, room, event.platform, event.eventId, (id, kind) => {
+      try {
+        const m = media.metadata(actor, id);
+        return (
+          m.roomId === room.id &&
+          (kind === 'gif'
+            ? m.mime === 'image/gif'
+            : ['image/png', 'image/webp', 'image/jpeg'].includes(m.mime))
+        );
+      } catch {
+        return false;
+      }
     });
   engine.options.prepare = (event, actor, room, signal) =>
     prepareAttachments(media, event, actor, room, engine.provider.supportsVision === true, signal);

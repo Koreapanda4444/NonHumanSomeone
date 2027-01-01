@@ -1,3 +1,4 @@
+import { ReactionSettings } from './ReactionSettings.js';
 import { localParts } from '../../../packages/core/src/timezones.js';
 import { useTimezone } from './Timezone.js';
 import type {
@@ -828,6 +829,7 @@ export function ConnectionsPage({
             </div>
           ))}
       </section>
+      {room && <ReactionSettings key={room.id} room={room} user={user} />}
       <section className="card">
         <h2>로그인한 기기</h2>
         <p className="muted">임시 대화는 로그아웃할 때 폐기돼요.</p>

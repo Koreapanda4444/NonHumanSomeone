@@ -37,6 +37,8 @@ export async function prepareAttachments(
       total += m.size;
       if (m.mime.startsWith('image/')) {
         images++;
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(m.mime))
+          issues.push({ index: i + 1, reason: '이 이미지 형식은 대화 모델 입력을 지원하지 않아.' });
         if (!vision)
           issues.push({
             index: i + 1,

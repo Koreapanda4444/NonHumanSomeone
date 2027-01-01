@@ -1,3 +1,4 @@
+import { DeliveryCancelled } from '../../../core/src/outbox.js';
 import { TypingLease } from '../../../core/src/delivery-timing.js';
 import { compositionSettings } from '../../../core/src/message-composition.js';
 import { eventKey } from '../../../core/src/types.js';
@@ -149,12 +150,19 @@ export class DiscordAdapter {
     try {
       turn = await this.engine.receive(merged, async (text, turn) => {
         if (turn?.attachmentIds?.length) {
+          if (turn.reactionKind && (!this.media || !input.sendFiles)) return input.send('알겠어.');
           if (!this.media) throw Error('Attachment storage unavailable');
           return sendAttachments(this.engine, merged, input, turn, this.media);
         }
-        if (text === '👍' && input.react) {
-          await input.react(text);
-          return 'reaction:' + input.id;
+        if (turn?.behavior === 'REACT' && turn.reactionKind === 'emoji' && input.react) {
+          try {
+            await input.react(text);
+            return 'reaction:' + input.id;
+          } catch (error) {
+            if (![10014, 50013].includes(Number((error as { code?: unknown }).code))) throw error;
+            if (!this.engine.deliveryAllowed(turn)) throw new DeliveryCancelled();
+            return input.send('알겠어.');
+          }
         }
         return sendChunks(
           this.engine.outbox,

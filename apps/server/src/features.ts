@@ -1,3 +1,5 @@
+import { Reactions, reactionAssetsSchema } from '../../../packages/core/src/reactions.js';
+import { permissionChange } from '../../../packages/core/src/links.js';
 import { localCandidates, parseRelativeTime } from '../../../packages/core/src/relative-time.js';
 import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { MemoryReview } from '../../../packages/core/src/memory-review.js';
@@ -544,6 +546,42 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       ),
     );
   });
+  app.get('/api/v1/rooms/:id/reactions', (req, res) => {
+    const room = roomAccess(deps, req, param(req, 'id')),
+      r = new Reactions(store);
+    res.json({ enabled: r.enabled(req.user!.id, room), assets: r.assets(room) });
+  });
+  app.patch('/api/v1/rooms/:id/reactions', (req, res) => {
+    const room = roomAccess(deps, req, param(req, 'id'));
+    const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(req.body);
+    new Reactions(store).setEnabled(req.user!.id, room, enabled);
+    permissionChange(store);
+    res.json({ enabled });
+  });
+  app.put('/api/v1/rooms/:id/reactions/assets', (req, res) => {
+    const room = roomAccess(deps, req, param(req, 'id'));
+    if (room.ownerId !== req.user!.id && req.user!.role !== 'owner')
+      throw new ApiError(403, 'Room owner required');
+    const { assets } = z.object({ assets: z.unknown() }).strict().parse(req.body);
+    const parsed = importReactions(assets, room, req.user!.id);
+    res.json({ assets: new Reactions(store).setAssets(room, parsed) });
+  });
+  function importReactions(value: unknown, room: Room, actor: string) {
+    const parsed = reactionAssetsSchema.parse(value);
+    for (const a of parsed)
+      if (a.mediaId) {
+        const m = deps.media?.metadata(actor, a.mediaId);
+        if (
+          !m ||
+          m.roomId !== room.id ||
+          (a.kind === 'gif'
+            ? m.mime !== 'image/gif'
+            : !['image/png', 'image/webp', 'image/jpeg'].includes(m.mime))
+        )
+          throw new ApiError(400, 'Unavailable reaction asset');
+      }
+    return parsed;
+  }
   app.get('/api/v1/schedules/policy', (req, res) => res.json(schedules.policy(req.user!.id)));
   app.put('/api/v1/schedules/policy', (req, res) =>
     res.json(schedules.setPolicy(req.user!.id, req.body)),

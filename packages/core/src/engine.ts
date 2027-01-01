@@ -1,3 +1,4 @@
+import { Reactions } from './reactions.js';
 import { timeReference } from './time-context.js';
 import { MemoryIndex } from './embeddings.js';
 import { participantsReference } from './participants.js';
@@ -76,6 +77,7 @@ export interface Turn extends Message {
   deliveredPieces?: number;
   stateEventId?: string;
   preferenceRevision?: string;
+  reactionKind?: 'emoji' | 'gif' | 'sticker';
 }
 export class Engine {
   private stopped = false;
@@ -111,6 +113,11 @@ export class Engine {
         signal: AbortSignal,
         job?: import('./images.js').ImageJobContext,
       ) => Promise<import('./images.js').ImageResult | undefined>;
+      reaction?: (
+        event: IncomingEvent,
+        actorId: string,
+        room: Room,
+      ) => { text: string; attachmentIds?: string[]; reactionKind?: 'emoji' | 'gif' | 'sticker' };
       prepare?: (
         event: IncomingEvent,
         actorId: string,
@@ -284,6 +291,8 @@ export class Engine {
         const source = this.sourceEvent(turn.sourceEventId);
         return (
           source &&
+          (turn.behavior !== 'REACT' ||
+            new Reactions(this.store).enabled(actorFor(this.store, source), room)) &&
           isMember(this.store, room.id, actorFor(this.store, source)) &&
           (turn.preferenceRevision === undefined ||
             new ConversationPreferences(this.store).version(actorFor(this.store, source), room) ===
@@ -676,7 +685,11 @@ export class Engine {
             at,
           ),
         );
-        if (decision.action === 'react' && effective.style.emoji === 0)
+        if (
+          decision.action === 'react' &&
+          (effective.style.emoji === 0 ||
+            !new Reactions(this.store).enabled(actorFor(this.store, e), room))
+        )
           decision =
             e.direct || directedToBot(e)
               ? { action: 'reply', behavior: 'SHORT_REPLY', reasonCode: 'text_acknowledgement' }
@@ -891,9 +904,16 @@ export class Engine {
                     });
                   },
                 })));
+          const reaction =
+            decision.action === 'react'
+              ? (this.options.reaction?.(e, actorFor(this.store, e), room) ?? {
+                  text: '👍',
+                  reactionKind: 'emoji' as const,
+                })
+              : undefined;
           let output =
             decision.action === 'react'
-              ? { text: '👍', tokens: 0 }
+              ? { ...reaction!, tokens: 0 }
               : files?.blocked
                 ? { text: files.blocked, tokens: 0 }
                 : (image ??
@@ -995,6 +1015,8 @@ export class Engine {
           this.emit({ roomId: room.id, turnId: turn.id, status: 'checking', at: this.clock.now() });
           turn = {
             ...turn,
+            ...(reaction?.attachmentIds ? { attachmentIds: reaction.attachmentIds } : {}),
+            ...(reaction?.reactionKind ? { reactionKind: reaction.reactionKind } : {}),
             ...(image?.generation ? { imageGeneration: image.generation } : {}),
             ...(image?.attachmentIds ? { attachmentIds: image.attachmentIds } : {}),
             ...(image?.confirmation
