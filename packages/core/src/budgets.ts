@@ -88,15 +88,17 @@ export class BudgetService {
     return r[metric] ?? r.reservation?.[metric] ?? null;
   }
   check(candidate: UsageRecord) {
+    const rules = this.rules();
+    if (!rules.length) return;
     const zone = new Timezones(this.store).server(),
       day = (at: number) => {
+        if (zone === 'UTC') return String(Math.floor(at / 86400000));
         const p = localParts(at, zone);
         return p.year + '-' + p.month + '-' + p.day;
       };
-    const rows = this.store
-      .list<UsageRecord>('usage')
-      .filter((r) => day(r.at) === day(candidate.at));
-    for (const { value: rule } of this.rules()) {
+    const candidateDay = day(candidate.at);
+    const rows = this.store.list<UsageRecord>('usage').filter((r) => day(r.at) === candidateDay);
+    for (const { value: rule } of rules) {
       if (!this.applies(rule, candidate)) continue;
       const matching = rows.filter((r) => this.applies(rule, r));
       if (rule.dailyCalls !== null && matching.length + 1 > rule.dailyCalls)
@@ -133,6 +135,7 @@ export class BudgetService {
   own(actorId: string, now = Date.now()) {
     const zone = new Timezones(this.store).server(),
       day = (at: number) => {
+        if (zone === 'UTC') return String(Math.floor(at / 86400000));
         const p = localParts(at, zone);
         return p.year + '-' + p.month + '-' + p.day;
       };
