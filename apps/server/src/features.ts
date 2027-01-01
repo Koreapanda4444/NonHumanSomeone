@@ -1,3 +1,4 @@
+import { MemoryReview } from '../../../packages/core/src/memory-review.js';
 import { MemoryIndex } from '../../../packages/core/src/embeddings.js';
 import {
   memoryTypeSchema,
@@ -277,6 +278,46 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     });
     res.json(store.get('rooms', room.id));
   });
+  app.get('/api/v1/rooms/:id/memories/review', (req, res) => {
+    const options = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(50).default(20),
+        status: z.enum(['all', 'candidate', 'approved', 'recheck', 'cancelled']).optional(),
+        type: memoryTypeSchema.optional(),
+        q: z.string().max(200).optional(),
+      })
+      .strict()
+      .parse(req.query);
+    res.json(new MemoryReview(store).list(context(deps, req, param(req, 'id')), options));
+  });
+  app.post('/api/v1/rooms/:id/memories/review', (req, res) => {
+    const input = z
+      .object({
+        ids: z.array(z.string()).min(1).max(50),
+        action: z.enum(['approve', 'pin', 'unpin', 'expire', 'delete']),
+        expiresAt: z.number().finite().optional(),
+      })
+      .strict()
+      .parse(req.body);
+    res.json(new MemoryReview(store).batch(context(deps, req, param(req, 'id')), input));
+  });
+  app.post(
+    '/api/v1/rooms/:id/memories/search',
+    tracked(deps, async (req, res) => {
+      const input = z
+        .object({ q: z.string().min(1).max(200) })
+        .strict()
+        .parse(req.body);
+      res.json(
+        await new MemoryIndex(store, engine.options.embeddings?.(), engine.clock).search(
+          context(deps, req, param(req, 'id')),
+          input.q,
+          deps.signal,
+        ),
+      );
+    }),
+  );
   app.get('/api/v1/memories', (req, res) => {
     const ctx = context(deps, req, z.string().parse(req.query.roomId));
     res.json(
@@ -284,6 +325,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         .list<Memory>('memories')
         .filter(
           (m) =>
+            m.rating <= ctx.cap &&
+            m.expiresAt > ctx.now &&
             m.scopeId === scopeFor(ctx.room) &&
             m.characterId === ctx.room.characterId &&
             (m.ownerId === req.user!.id || canRead(store, m, ctx)) &&
@@ -296,7 +339,15 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
   app.get('/api/v1/memories/:id/sources', (req, res) => {
     const ctx = context(deps, req, z.string().parse(req.query.roomId));
     const memory = store.get<Memory>('memories', param(req, 'id'));
-    if (!memory || (memory.ownerId !== req.user!.id && !canRead(store, memory, ctx)))
+    if (
+      !memory ||
+      memory.rating > ctx.cap ||
+      memory.expiresAt <= ctx.now ||
+      !(
+        (memory.ownerId === req.user!.id && memory.scopeId === scopeFor(ctx.room)) ||
+        canRead(store, memory, ctx)
+      )
+    )
       throw new ApiError(404, 'Memory not found');
     res.json(
       memory.sourceIds.map((id) => {
@@ -306,7 +357,15 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
           id,
         );
         return turn
-          ? { text: turn.deleted ? '삭제된 출처' : turn.text, at: turn.at, kind: '대화 메시지' }
+          ? {
+              text: turn.deleted
+                ? '삭제된 출처'
+                : turn.expiresAt <= ctx.now || turn.rating > ctx.cap
+                  ? '만료되었거나 범위 밖인 출처'
+                  : turn.text,
+              at: turn.at,
+              kind: '대화 메시지',
+            }
           : correction
             ? { text: correction.text, at: correction.at, kind: '직접 정정' }
             : { text: '원문을 복원할 수 없는 출처', kind: '참조' };
@@ -411,7 +470,13 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     res.json(
       store
         .list<Summary>('summaries')
-        .filter((s) => s.scopeId === scopeFor(ctx.room) && s.status !== 'deleted'),
+        .filter(
+          (s) =>
+            s.scopeId === scopeFor(ctx.room) &&
+            s.status !== 'deleted' &&
+            s.expiresAt > ctx.now &&
+            s.rating <= ctx.cap,
+        ),
     );
   });
   app.post('/api/v1/summaries', (req, res) => {
