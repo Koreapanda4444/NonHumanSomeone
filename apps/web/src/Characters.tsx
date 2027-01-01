@@ -94,6 +94,9 @@ export function CharactersPage({
     [compare, setCompare] = useState<Record>(),
     [preview, setPreview] = useState(''),
     [comparisonPreview, setComparisonPreview] = useState(''),
+    [comparisonError, setComparisonError] = useState(''),
+    [snapshotQuestion, setSnapshotQuestion] = useState(''),
+    [editingRevision, setEditingRevision] = useState<number>(),
     [question, setQuestion] = useState('오늘은 무엇을 해볼까?'),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
@@ -107,10 +110,13 @@ export function CharactersPage({
     [voices, setVoices] = useState<string[]>([]),
     [baseline, setBaseline] = useState<Character>();
   const editorEpoch = useRef(0),
-    profileUpload = useRef<AbortController | undefined>(undefined);
+    profileUpload = useRef<AbortController | undefined>(undefined),
+    previewAbort = useRef<AbortController | undefined>(undefined),
+    importAbort = useRef<AbortController | undefined>(undefined);
   function closeEditor() {
     editorEpoch.current++;
     profileUpload.current?.abort();
+    previewAbort.current?.abort();
     setDraft(undefined);
   }
   function resetDraft() {
@@ -140,6 +146,8 @@ export function CharactersPage({
     return () => {
       abort.abort();
       profileUpload.current?.abort();
+      previewAbort.current?.abort();
+      importAbort.current?.abort();
     };
   }, [owner]);
   const load = () => {
@@ -151,20 +159,33 @@ export function CharactersPage({
   function open(c: Record) {
     editorEpoch.current++;
     profileUpload.current?.abort();
+    const epoch = editorEpoch.current;
+    setEditingRevision(c.revision);
     setBaseline(structuredClone(definition(c)));
     setDraft(definition(c));
     setInterestsText(c.interests.join(', '));
     setConflictsText(c.conflicts.join(', '));
     setEditing(true);
     setPreview('');
+    setComparisonPreview('');
+    setComparisonError('');
+    setSnapshotQuestion('');
     setCompare(undefined);
     setError('');
     void api<Record[]>(`/characters/${c.id}/revisions`)
-      .then(setRevisions)
-      .catch((e) => setError(errorText(e)));
+      .then((value) => {
+        if (epoch === editorEpoch.current) setRevisions(value);
+      })
+      .catch((e) => {
+        if (epoch === editorEpoch.current) setError(errorText(e));
+      });
     void api<{ name: string; id: string }[]>(`/characters/${c.id}/usage`)
-      .then(setUsage)
-      .catch(() => setUsage([]));
+      .then((value) => {
+        if (epoch === editorEpoch.current) setUsage(value);
+      })
+      .catch(() => {
+        if (epoch === editorEpoch.current) setUsage([]);
+      });
   }
   async function action(path: string, method: string, body?: unknown) {
     setBusy(true);
@@ -183,7 +204,7 @@ export function CharactersPage({
     if (!draft) return;
     const epoch = editorEpoch.current;
     const result = await action(
-      editing ? '/characters/' + draft.id : '/characters',
+      editing ? '/characters/' + draft.id + '?expectedRevision=' + editingRevision : '/characters',
       editing ? 'PATCH' : 'POST',
       draft,
     );
@@ -193,26 +214,60 @@ export function CharactersPage({
     }
   }
   async function sample(compareBoth = false) {
-    if (!draft) return;
+    if (!draft || busy) return;
+    const epoch = editorEpoch.current,
+      abort = new AbortController(),
+      fixedQuestion = question,
+      definition = structuredClone(draft),
+      comparisonRevision = compareBoth ? compare?.revision : undefined;
+    previewAbort.current?.abort();
+    previewAbort.current = abort;
     setBusy(true);
     setError('');
+    setPreview('');
+    setComparisonPreview('');
+    setComparisonError('');
+    setSnapshotQuestion(fixedQuestion);
     try {
-      const result = await api<{ text: string; comparison?: { text: string } }>(
-        '/characters/' + (draft.id || 'heesu') + '/preview',
+      const result = await api<{ text: string; comparison?: { text?: string; error?: string } }>(
+        `/characters/${draft.id || 'heesu'}/preview`,
         'POST',
         {
-          text: question,
-          character: draft,
-          ...(compareBoth && compare ? { comparisonRevision: compare.revision } : {}),
+          text: fixedQuestion,
+          character: definition,
+          clientRequestId: crypto.randomUUID(),
+          ...(comparisonRevision ? { comparisonRevision } : {}),
         },
+        abort.signal,
       );
+      if (epoch !== editorEpoch.current || abort.signal.aborted) return;
       setPreview(result.text);
       setComparisonPreview(result.comparison?.text ?? '');
+      setComparisonError(result.comparison?.error ?? '');
     } catch (e) {
-      setError(errorText(e));
+      if (!abort.signal.aborted && epoch === editorEpoch.current) setError(errorText(e));
     } finally {
-      setBusy(false);
+      if (previewAbort.current === abort) {
+        previewAbort.current = undefined;
+        setBusy(false);
+      }
     }
+  }
+  function downloadCharacter(id: string, revision?: number) {
+    void api(
+      '/characters/' + id + '/export' + (revision === undefined ? '' : '?revision=' + revision),
+    )
+      .then((bundle) => {
+        const url = URL.createObjectURL(
+            new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }),
+          ),
+          a = document.createElement('a');
+        a.href = url;
+        a.download = id + (revision === undefined ? '' : '.v' + revision) + '.nhs-character.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      })
+      .catch((e) => setError(errorText(e)));
   }
   const update = <K extends keyof Character>(key: K, value: Character[K]) =>
     setDraft((c) => (c ? { ...c, [key]: value } : c));
@@ -261,23 +316,35 @@ export function CharactersPage({
               accept="application/json,.json"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (!file) return;
+                e.target.value = '';
+                importAbort.current?.abort();
                 setImportReview(undefined);
+                if (!file) return;
                 if (file.size > 100000) {
                   setError('파일은 100KB 이하여야 해요.');
                   return;
                 }
+                importAbort.current?.abort();
+                const abort = new AbortController();
+                importAbort.current = abort;
+                setError('');
                 void file
                   .text()
-                  .then((text) =>
-                    api<NonNullable<typeof importReview>>(
+                  .then((text) => {
+                    abort.signal.throwIfAborted();
+                    return api<NonNullable<typeof importReview>>(
                       '/characters/import/review',
                       'POST',
                       JSON.parse(text),
-                    ),
-                  )
-                  .then(setImportReview)
-                  .catch((e) => setError(errorText(e)));
+                      abort.signal,
+                    );
+                  })
+                  .then((value) => {
+                    if (!abort.signal.aborted) setImportReview(value);
+                  })
+                  .catch((e) => {
+                    if (!abort.signal.aborted) setError(errorText(e));
+                  });
               }}
             />
           </label>
@@ -349,20 +416,7 @@ export function CharactersPage({
               {owner && (
                 <button
                   onClick={() => {
-                    void api('/characters/' + c.id + '/export')
-                      .then((bundle) => {
-                        const url = URL.createObjectURL(
-                            new Blob([JSON.stringify(bundle, null, 2)], {
-                              type: 'application/json',
-                            }),
-                          ),
-                          a = document.createElement('a');
-                        a.href = url;
-                        a.download = c.id + '.nhs-character.json';
-                        a.click();
-                        URL.revokeObjectURL(url);
-                      })
-                      .catch((e) => setError(errorText(e)));
+                    downloadCharacter(c.id);
                   }}
                 >
                   설정 내보내기
@@ -904,8 +958,26 @@ export function CharactersPage({
           <hr className="divider" />
           <h3>샘플 대화 미리보기</h3>
           <p className="muted">
-            실제 대화·기억·상태를 바꾸지 않아요. 설정한 공급자의 호출 한도는 적용돼요.
+            실제 방의 대화·기억·감정·예약을 바꾸지 않아요. 미리보기 작업 1건, 두 버전 비교 작업
+            2건이며 오류 수정·재시도는 추가 호출을 사용할 수 있어요. 공급자 비용과 사용량·한도에
+            포함돼요.
           </p>
+          <label>
+            미리보기 입력 예시
+            <select
+              aria-label="미리보기 입력 예시"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) setQuestion(e.target.value);
+              }}
+            >
+              <option value="">직접 입력 / 예시 선택</option>
+              <option value="안녕! 오늘 어떻게 지냈어?">인사</option>
+              <option value="새 게임 구조를 어떻게 나눌까?">작업 질문</option>
+              <option value="오늘 실수해서 속상해.">진지한 대화</option>
+              <option value="ㅋㅋ 그 얘기 재미있네">가벼운 반응</option>
+            </select>
+          </label>
           <label>
             질문
             <input value={question} onChange={(e) => setQuestion(e.target.value)} />
@@ -913,7 +985,14 @@ export function CharactersPage({
           <button disabled={busy || !draft.id} onClick={() => void sample()}>
             미리보기
           </button>
-          {preview && <div className="preview-response">{preview}</div>}
+          {busy && previewAbort.current && (
+            <button onClick={() => previewAbort.current?.abort()}>미리보기 취소</button>
+          )}
+          {snapshotQuestion && (
+            <p className="preview-question">이번 비교의 고정 입력: {snapshotQuestion}</p>
+          )}
+          {preview && <div className="preview-response">편집 중 설정: {preview}</div>}
+          {comparisonError && <p role="alert">{comparisonError}</p>}
           {editing && (
             <>
               <hr className="divider" />
@@ -966,11 +1045,20 @@ export function CharactersPage({
                   {owner && (
                     <button
                       disabled={busy}
+                      onClick={() => downloadCharacter(draft.id, compare.revision)}
+                    >
+                      선택한 버전 내보내기
+                    </button>
+                  )}
+                  {owner && (
+                    <button
+                      disabled={busy}
                       onClick={() => {
                         void action(`/characters/${draft.id}/restore`, 'POST', {
                           revision: compare.revision,
+                          expectedRevision: editingRevision,
                         }).then((result) => {
-                          if (result) setDraft(undefined);
+                          if (result) closeEditor();
                         });
                       }}
                     >
@@ -988,10 +1076,15 @@ export function CharactersPage({
                   <button
                     disabled={!cloneId || busy}
                     onClick={() =>
-                      void action(`/characters/${draft.id}/clone`, 'POST', { id: cloneId })
+                      void action(`/characters/${draft.id}/clone`, 'POST', {
+                        id: cloneId,
+                        revision: compare?.revision ?? editingRevision,
+                      }).then((result) => {
+                        if (result) setNotice('선택한 저장 버전의 설정만 복제했어요.');
+                      })
                     }
                   >
-                    설정만 복제
+                    선택한 저장 버전 설정만 복제
                   </button>
                   <h3>비활성화</h3>
                   <p className="muted">
@@ -1022,7 +1115,7 @@ export function CharactersPage({
                         `/characters/${draft.id}${replacement ? '?replacement=' + encodeURIComponent(replacement) : ''}`,
                         'DELETE',
                       ).then((result) => {
-                        if (result) setDraft(undefined);
+                        if (result) closeEditor();
                       });
                     }}
                   >

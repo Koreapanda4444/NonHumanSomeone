@@ -11,8 +11,11 @@ export function characterDefinition(value: Character): Character {
     ),
   );
 }
-export function exportCharacter(store: Repository, id: string) {
-  const c = characterDefinition(new CharacterCatalog(store).get(id));
+export function exportCharacter(store: Repository, id: string, revision?: number) {
+  const catalog = new CharacterCatalog(store);
+  const c = characterDefinition(
+    revision === undefined ? catalog.get(id) : catalog.revision(id, revision),
+  );
   return characterBundleSchema.parse({
     format: 'nhs.character',
     version: 1,

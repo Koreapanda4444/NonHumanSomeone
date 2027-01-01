@@ -1,3 +1,4 @@
+import { registerCharacterTools } from './character-tools.js';
 import { ModelJobs } from '../../../packages/core/src/model-jobs.js';
 import { Reactions, reactionAssetsSchema } from '../../../packages/core/src/reactions.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
@@ -14,13 +15,6 @@ import {
   compositionSchema,
   compositionSettings,
 } from '../../../packages/core/src/message-composition.js';
-import {
-  exportCharacter,
-  reviewCharacter,
-  importCharacter,
-  characterChanges,
-  characterDefinition,
-} from '../../../packages/core/src/character-transfer.js';
 import { effectiveSettings } from '../../../packages/core/src/effective-settings.js';
 import { tracked } from './app.js';
 import type { Express, Request } from 'express';
@@ -32,7 +26,6 @@ import {
   characterSchema,
   type CharacterRecord,
 } from '../../../packages/core/src/characters.js';
-import { instructions } from '../../../packages/core/src/style.js';
 import { MemoryService, type Memory } from '../../../packages/core/src/memory.js';
 import { Schedules, type Schedule } from '../../../packages/core/src/schedules.js';
 import { SummaryService, type Summary } from '../../../packages/core/src/summaries.js';
@@ -61,6 +54,7 @@ export function context(deps: AppDependencies, req: Request, roomId: string): Re
 }
 export function registerFeatures(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  registerCharacterTools(app, deps);
   const chars = new CharacterCatalog(store),
     memories = new MemoryService(store);
   const schedules = new Schedules(store, deps.now?.() ?? Date.now(), deps.now ?? Date.now);
@@ -98,9 +92,15 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     res.json(store.list<CharacterRecord>('characters').map((c) => chars.get(c.id))),
   );
   app.post('/api/v1/characters', owner, (req, res) => res.status(201).json(chars.create(req.body)));
-  app.patch('/api/v1/characters/:id', owner, (req, res) =>
-    res.json(chars.publish(param(req, 'id'), req.body)),
-  );
+  app.patch('/api/v1/characters/:id', owner, (req, res) => {
+    const expected =
+      req.query.expectedRevision === undefined
+        ? undefined
+        : z.coerce.number().int().positive().parse(req.query.expectedRevision);
+    if (expected !== undefined && chars.get(param(req, 'id')).revision !== expected)
+      throw new ApiError(409, '캐릭터가 변경되었어요. 최신 버전을 다시 열어 주세요.');
+    res.json(chars.publish(param(req, 'id'), req.body));
+  });
   app.get('/api/v1/characters/:id/revisions', (req, res) => {
     chars.get(param(req, 'id'));
     res.json(
@@ -110,78 +110,32 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         .map((c) => chars.revision(c.characterId, c.revision)),
     );
   });
-  app.post('/api/v1/characters/:id/clone', owner, (req, res) =>
-    res
-      .status(201)
-      .json(
-        chars.clone(param(req, 'id'), z.object({ id: z.string() }).strict().parse(req.body).id),
-      ),
-  );
-  app.post('/api/v1/characters/:id/restore', owner, (req, res) =>
-    res.json(
-      chars.restore(
-        param(req, 'id'),
-        z.object({ revision: z.number().int().positive() }).strict().parse(req.body).revision,
-      ),
-    ),
-  );
+  app.post('/api/v1/characters/:id/clone', owner, (req, res) => {
+    const input = z
+      .object({ id: z.string(), revision: z.number().int().positive().optional() })
+      .strict()
+      .parse(req.body);
+    res.status(201).json(chars.clone(param(req, 'id'), input.id, input.revision));
+  });
+  app.post('/api/v1/characters/:id/restore', owner, (req, res) => {
+    const input = z
+        .object({
+          revision: z.number().int().positive(),
+          expectedRevision: z.number().int().positive().optional(),
+        })
+        .strict()
+        .parse(req.body),
+      id = param(req, 'id');
+    if (input.expectedRevision !== undefined && chars.get(id).revision !== input.expectedRevision)
+      throw new ApiError(409, '캐릭터가 변경되었어요. 버전을 다시 확인해 주세요.');
+    res.json(chars.restore(id, input.revision));
+  });
   app.delete('/api/v1/characters/:id', owner, (req, res) =>
     res.json({
       rooms: chars.deactivate(
         param(req, 'id'),
         typeof req.query.replacement === 'string' ? req.query.replacement : undefined,
       ),
-    }),
-  );
-  app.post(
-    '/api/v1/characters/:id/preview',
-    tracked(deps, async (req, res) => {
-      const { text, character, comparisonRevision } = z
-        .object({
-          text: z.string().min(1).max(2000),
-          character: characterSchema.optional(),
-          comparisonRevision: z.number().int().positive().optional(),
-        })
-        .strict()
-        .parse(req.body);
-      const c = character ?? chars.get(param(req, 'id'));
-      const generate = async (definition: typeof c) => {
-        const cap = ceiling(
-          definition.rating,
-          store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
-          store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)
-            ?.value ?? 0,
-        );
-        if (!permitted(text, cap)) throw new ApiError(400, 'Preview exceeds content ceiling');
-        const output = await engine.provider.generate({
-          purpose: 'text',
-          context: {
-            requestId: 'preview:' + crypto.randomUUID(),
-            actorId: req.user!.id,
-            characterId: definition.id,
-            models: definition.models,
-          },
-          system: instructions(definition, {}, cap, { text, referenceChars: text.length }),
-          messages: [{ role: 'user', content: text }],
-          maxTokens: 700,
-          signal: deps.signal,
-        });
-        if (!permitted(output.text, cap))
-          throw new ApiError(400, 'Preview outside content ceiling');
-        return output.text;
-      };
-      const selected = comparisonRevision
-        ? chars.revision(param(req, 'id'), comparisonRevision)
-        : undefined;
-      const output = await generate(c);
-      const comparison = selected
-        ? {
-            revision: selected.revision,
-            text: await generate(selected),
-            changes: characterChanges(characterDefinition(selected), characterDefinition(c)),
-          }
-        : undefined;
-      res.json({ text: output, saved: false, ...(comparison ? { comparison } : {}) });
     }),
   );
   app.get('/api/v1/rooms/:id/memory/index', (req, res) =>

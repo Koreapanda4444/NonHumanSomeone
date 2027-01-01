@@ -147,8 +147,12 @@ export class CharacterCatalog {
     ) ?? {};
     return this.publish(id, { ...c, id });
   }
-  clone(id: string, newId: string) {
-    const { revision: _, active: __, ...c } = this.get(id);
+  clone(id: string, newId: string, revision?: number) {
+    const {
+      revision: _,
+      active: __,
+      ...c
+    } = revision === undefined ? this.get(id) : this.revision(id, revision);
     return this.create({ ...c, id: newId, name: c.name + ' 사본' });
   }
   bind(roomId: string, characterId: string, revision?: number) {

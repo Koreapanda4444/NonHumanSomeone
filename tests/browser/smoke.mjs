@@ -246,6 +246,31 @@ try {
   await expect(page.locator('.preview-response')).toHaveCount(2);
   await page.getByRole('button', { name: '이 버전을 새 버전으로 복원', exact: true }).click();
   await expect(page.getByRole('heading', { name: '캐릭터 편집', exact: true })).toHaveCount(0);
+  const downloadEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: '설정 내보내기', exact: true }).first().click();
+  const characterDownload = await downloadEvent,
+    exported = JSON.parse(readFileSync(await characterDownload.path(), 'utf8'));
+  if (exported.format !== 'nhs.character' || exported.character.presentation.avatarMediaId !== null)
+    throw Error('Character export failed');
+  const imported = {
+    ...exported,
+    character: { ...exported.character, id: 'browser-import', name: '브라우저 가져오기' },
+  };
+  await page.getByLabel('캐릭터 JSON 가져오기').setInputFiles({
+    name: 'browser-character.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  await page.getByRole('button', { name: '검토한 설정 가져오기', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '브라우저 가져오기', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
+  await page.getByLabel('이전 버전 비교').selectOption('1');
+  await page.getByLabel('복제할 새 ID').fill('browser-saved-copy');
+  await page.getByRole('button', { name: '선택한 저장 버전 설정만 복제', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: exported.character.name + ' 사본', exact: true }),
+  ).toBeVisible();
+  await page.locator('.editor').getByRole('button', { name: '닫기', exact: true }).click();
 
   await page.getByRole('button', { name: '기억 검토', exact: true }).click();
   await page.getByText('대화에서 기억 저장하기', { exact: true }).click();
