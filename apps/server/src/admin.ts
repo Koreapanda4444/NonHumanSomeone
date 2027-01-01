@@ -1,3 +1,4 @@
+import { embeddingConfigSchema, embeddingConfig } from '../../../packages/core/src/embeddings.js';
 import { ParticipationDiagnostics } from '../../../packages/core/src/participation-diagnostics.js';
 import {
   classifierConfigSchema,
@@ -18,6 +19,12 @@ import type { Turn } from '../../../packages/core/src/engine.js';
 import { permissionChange } from '../../../packages/core/src/links.js';
 export function registerAdmin(app: Express, deps: AppDependencies) {
   const { store, engine } = deps;
+  app.get('/api/v1/admin/embeddings', owner, (_req, res) => res.json(embeddingConfig(store)));
+  app.put('/api/v1/admin/embeddings', owner, (req, res) => {
+    const value = embeddingConfigSchema.parse(req.body);
+    store.put('settings', { id: 'local-embeddings', value });
+    res.json(value);
+  });
   app.get('/api/v1/admin/participation/classifier', owner, (_req, res) =>
     res.json(new ModelAssistedAutonomy(store, engine.provider, engine.clock).config()),
   );

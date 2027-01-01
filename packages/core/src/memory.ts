@@ -143,6 +143,7 @@ export class MemoryService {
     );
   }
   invalidate(roomId: string, sourceIds: string[], memoryId: string, now: number) {
+    this.store.remove('settings', 'memory-vector:' + memoryId);
     for (const state of this.store.list<{ id: string; roomId?: string }>('interaction_states'))
       if (state.id.startsWith('conversation:') && state.roomId === roomId)
         this.store.remove('interaction_states', state.id);

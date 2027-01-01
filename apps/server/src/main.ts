@@ -1,3 +1,4 @@
+import { configuredEmbedding } from './embedding-runtime.js';
 import { acquireDataLock } from './data-lock.js';
 import { RevocationJournal } from '../../../packages/storage/src/journal.js';
 import { Backups, expireRecords } from '../../../packages/storage/src/backup.js';
@@ -58,7 +59,11 @@ export async function start() {
       store,
       new GovernedProvider(createProvider(config), store, config.DAILY_CALLS),
       undefined,
-      { historyLimit: config.HISTORY_LIMIT, ttlDays: config.MEMORY_TTL_DAYS },
+      {
+        historyLimit: config.HISTORY_LIMIT,
+        ttlDays: config.MEMORY_TTL_DAYS,
+        embeddings: () => configuredEmbedding(store),
+      },
     );
     lifecycle.onClose(() => engine.shutdown());
     lifecycle.abort.signal.addEventListener('abort', () => engine.beginShutdown(), { once: true });

@@ -95,6 +95,7 @@ export class Engine {
     readonly provider: TextProvider,
     readonly clock: Clock = systemClock,
     readonly options: {
+      embeddings?: () => import('./embeddings.js').EmbeddingPort | undefined;
       ephemeral?: boolean;
       historyLimit?: number;
       ttlDays?: number;

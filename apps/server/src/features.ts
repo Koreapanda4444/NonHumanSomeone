@@ -1,3 +1,4 @@
+import { MemoryIndex } from '../../../packages/core/src/embeddings.js';
 import {
   memoryTypeSchema,
   memoryType,
@@ -170,6 +171,39 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       res.json({ text: output, saved: false, ...(comparison ? { comparison } : {}) });
     }),
   );
+  app.get('/api/v1/rooms/:id/memory/index', (req, res) =>
+    res.json(
+      new MemoryIndex(store, engine.options.embeddings?.(), engine.clock).status(
+        context(deps, req, param(req, 'id')),
+      ),
+    ),
+  );
+  app.post(
+    '/api/v1/rooms/:id/memory/index',
+    tracked(deps, async (req, res) => {
+      const input = z
+        .object({
+          offset: z.number().int().min(0).default(0),
+          limit: z.number().int().min(1).max(100).default(100),
+        })
+        .strict()
+        .parse(req.body);
+      res.json(
+        await new MemoryIndex(store, engine.options.embeddings?.(), engine.clock).reindex(
+          context(deps, req, param(req, 'id')),
+          deps.signal,
+          input.offset,
+          input.limit,
+        ),
+      );
+    }),
+  );
+  app.delete('/api/v1/rooms/:id/memory/index', (req, res) => {
+    new MemoryIndex(store, engine.options.embeddings?.(), engine.clock).clear(
+      context(deps, req, param(req, 'id')),
+    );
+    res.json({ ok: true });
+  });
   app.get('/api/v1/rooms/:id/state', (req, res) => {
     const room = roomAccess(deps, req);
     res.json(engine.readState(room.id));
