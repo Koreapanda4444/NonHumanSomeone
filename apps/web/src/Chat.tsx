@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog.js';
 import { MessageSearch } from './MessageSearch.js';
 import { MediaGallery } from './MediaGallery.js';
 import { useTimezone } from './Timezone.js';
@@ -16,6 +17,7 @@ export interface Turn {
   sourceEventId: string;
   at: number;
   sequence: number;
+  localMutation?: { at: number; externalState: 'not_applicable' | 'unverified' };
   quote?: string;
   replyTo?: string;
   reasonCode?: string;
@@ -69,6 +71,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     [hasOlder, setHasOlder] = useState(false),
     [loadingOlder, setLoadingOlder] = useState(false),
     [unread, setUnread] = useState(false),
+    [editing, setEditing] = useState<Turn>(),
+    [editText, setEditText] = useState(''),
+    [removing, setRemoving] = useState<Turn>(),
+    [mutating, setMutating] = useState(false),
+    [notice, setNotice] = useState(''),
     [characters, setCharacters] = useState<{ id: string; name: string; active: boolean }[]>([]);
   const voice = useVoice(
     room.id,
@@ -252,6 +259,30 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
       if (activeRoom.current === id) setError(errorText(e));
     }
   }
+  async function mutate(turn: Turn, kind: 'edit' | 'delete') {
+    if (mutating) return;
+    const destination = room.id;
+    setMutating(true);
+    try {
+      const result = await api<{ externalState: string; invalidated: number }>(
+        `/turns/${encodeURIComponent(turn.id)}`,
+        kind === 'edit' ? 'PATCH' : 'DELETE',
+        { clientRequestId: crypto.randomUUID(), ...(kind === 'edit' ? { text: editText } : {}) },
+      );
+      if (activeRoom.current !== destination) return;
+      setEditing(undefined);
+      setRemoving(undefined);
+      setReply(undefined);
+      setNotice(
+        `${kind === 'edit' ? '수정' : '삭제'}했어요. 관련 원문·답변·기억·요약 ${result.invalidated}건을 무효화했어요.${result.externalState === 'unverified' ? ' 외부 플랫폼의 수정·삭제는 미확인 · 로컬 처리입니다.' : ''}`,
+      );
+      loadRef.current();
+    } catch (e) {
+      if (activeRoom.current === destination) setError(errorText(e));
+    } finally {
+      setMutating(false);
+    }
+  }
   async function confirmImage(turn: Turn) {
     try {
       await api(`/rooms/${room.id}/messages`, 'POST', {
@@ -426,6 +457,14 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                   '삭제되었거나 볼 수 없는 메시지'}
               </div>
             )}
+            {t.localMutation && (
+              <small className="muted">
+                수정됨
+                {t.localMutation.externalState === 'unverified'
+                  ? ' · 외부 플랫폼 수정 미확인 · 로컬 처리'
+                  : ''}
+              </small>
+            )}
             {t.regeneratedFrom && <span className="badge">다시 생성한 답변</span>}
             {t.imported && (
               <span className="badge">
@@ -482,6 +521,19 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
               </p>
             )}
             <div className="message-actions">
+              {t.role === 'user' && (t.actorId ?? t.senderId) === user.id && (
+                <>
+                  <button
+                    onClick={() => {
+                      setEditing(t);
+                      setEditText(t.text);
+                    }}
+                  >
+                    수정
+                  </button>
+                  <button onClick={() => setRemoving(t)}>메시지 삭제</button>
+                </>
+              )}
               {t.status === 'sent' && <button onClick={() => setReply(t)}>답장</button>}
               {t.role === 'assistant' && t.status === 'sent' && voice.capabilities.output && (
                 <button
@@ -510,6 +562,12 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
         ))}
         <div ref={bottom} />
       </div>
+      {notice && (
+        <p role="status" className="mutation-notice">
+          {notice}
+          <button onClick={() => setNotice('')}>닫기</button>
+        </p>
+      )}
       {unread && (
         <button className="new-messages" onClick={newest}>
           새 메시지로 이동 ↓
@@ -638,6 +696,57 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
           </p>
         )}
       </form>
+      {editing && (
+        <Dialog
+          label="메시지 수정"
+          onClose={() => {
+            if (!mutating) setEditing(undefined);
+          }}
+        >
+          <h2>메시지 수정</h2>
+          <p>
+            이 내용을 사용한 답변·기억·요약과 대기 작업이 무효화됩니다. 외부 메시지 변경은 별도
+            확인이 필요합니다.
+          </p>
+          <label>
+            수정할 메시지
+            <textarea
+              value={editText}
+              maxLength={20000}
+              onChange={(e) => setEditText(e.target.value)}
+            />
+          </label>
+          <button
+            disabled={mutating || !editText.trim()}
+            onClick={() => void mutate(editing, 'edit')}
+          >
+            수정 저장
+          </button>
+          <button disabled={mutating} onClick={() => setEditing(undefined)}>
+            취소
+          </button>
+        </Dialog>
+      )}
+      {removing && (
+        <Dialog
+          label="메시지 삭제"
+          onClose={() => {
+            if (!mutating) setRemoving(undefined);
+          }}
+        >
+          <h2>메시지를 삭제할까요?</h2>
+          <p>
+            관련 답변·기억·요약과 대기 작업도 무효화되며 복구하지 않습니다. 외부에서 이미 발송된
+            메시지의 삭제는 확인하지 못합니다.
+          </p>
+          <button disabled={mutating} onClick={() => void mutate(removing, 'delete')}>
+            삭제 확인
+          </button>
+          <button data-dialog-initial disabled={mutating} onClick={() => setRemoving(undefined)}>
+            취소
+          </button>
+        </Dialog>
+      )}
     </section>
   );
 }

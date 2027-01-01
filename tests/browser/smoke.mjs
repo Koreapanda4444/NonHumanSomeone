@@ -147,6 +147,24 @@ try {
   await page.locator('.search-results > button').first().click();
   await expect(page.locator('[data-role=user]').first()).toBeFocused();
   await page.getByText('메시지 검색', { exact: true }).click();
+  await page
+    .locator('[data-role=user]')
+    .first()
+    .getByRole('button', { name: '수정', exact: true })
+    .click();
+  await page.getByLabel('수정할 메시지').fill('게임 이름을 기억할 준비 🐼');
+  await page.getByRole('button', { name: '수정 저장', exact: true }).click();
+  await expect(page.locator('[data-role=user] .message-body')).toContainText('🐼');
+  await expect(page.locator('[data-role=assistant]')).toHaveCount(0);
+  await page
+    .locator('[data-role=user]')
+    .first()
+    .getByRole('button', { name: '메시지 삭제', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: '메시지 삭제', exact: true })
+    .getByRole('button', { name: '취소', exact: true })
+    .click();
   await page.getByRole('button', { name: '캐릭터 보관함', exact: true }).click();
   await page.getByRole('button', { name: '편집 · 미리보기', exact: true }).first().click();
   await expect(page.getByLabel(/솔직함 ·/)).toBeVisible();

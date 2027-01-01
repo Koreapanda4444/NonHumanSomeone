@@ -209,6 +209,21 @@ export function registerRooms(app: Express, deps: AppDependencies) {
   app.post('/api/v1/rooms/:id/messages', (req, res) =>
     res.status(202).json(submit(req, roomAccess(deps, req), messageSchema.parse(req.body))),
   );
+  for (const [method, kind] of [
+    ['patch', 'edit'],
+    ['delete', 'delete'],
+  ] as const)
+    app[method]('/api/v1/turns/:id', (req, res) => {
+      const t = engine.findTurn(param(req, 'id'));
+      if (!t) throw new ApiError(404, 'Message not found');
+      roomAccess(deps, req, t.roomId);
+      const result = engine.mutateOwnMessage(t.id, req.user!.id, kind, req.body);
+      if (deps.media) {
+        const cleanup = deps.media.cleanupOrphans();
+        void (deps.track ? deps.track(cleanup) : cleanup).catch(() => {});
+      }
+      res.json(result);
+    });
   app.post('/api/v1/turns/:id/cancel', (req, res) => {
     const id = param(req, 'id');
     const t = engine.findTurn(id);

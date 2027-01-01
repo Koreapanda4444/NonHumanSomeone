@@ -1,3 +1,4 @@
+import { mutateMessage } from './message-mutations.js';
 import { ModelJobs } from './model-jobs.js';
 import { Reactions } from './reactions.js';
 import { timeReference } from './time-context.js';
@@ -57,6 +58,12 @@ import { Inbox, type InboxRecord } from './inbox.js';
 import { ImageConfirmations, type ImageConfirmation } from './image-confirmations.js';
 export interface Turn extends Message {
   sequence: number;
+  localMutation?: {
+    kind: 'edit';
+    at: number;
+    previousId: string;
+    externalState: 'not_applicable' | 'unverified';
+  };
   status: 'queued' | 'generating' | 'checking' | 'sent' | 'failed' | 'cancelled' | 'unknown';
   sourceEventId: string;
   actorId?: string;
@@ -415,6 +422,37 @@ export class Engine {
     const turn = this.store.get<Turn>('turns', source + ':assistant');
     if (turn && turn.status !== 'sent')
       this.store.put('turns', { ...turn, status: 'cancelled', text: '', pieces: undefined });
+  }
+  mutateOwnMessage(id: string, actorId: string, kind: 'edit' | 'delete', input: unknown) {
+    const original = this.findTurn(id);
+    if (!original) throw Error('Message not found');
+    const worker = this.temporary.get(original.roomId) ?? this,
+      room = worker.store.get<Room>('rooms', original.roomId);
+    if (!room) throw Error('Room not found');
+    const result = mutateMessage(
+      worker.store,
+      actorId,
+      room,
+      original,
+      kind,
+      input,
+      this.clock.now(),
+    );
+    for (const [key, controller] of worker.controllers)
+      if (worker.findTurn(key)?.roomId === room.id) controller.abort();
+    worker.outbox.cancel((r) => worker.findTurn(r.payloadRef)?.deleted === true);
+    this.provider.clearRoom?.(room.id);
+    if (worker !== this) {
+      const changed = worker.store.get<Room>('rooms', room.id);
+      if (changed) this.store.put('rooms', changed);
+    }
+    this.emit({
+      roomId: room.id,
+      turnId: result.turnId ?? id,
+      status: 'source_changed',
+      at: this.clock.now(),
+    });
+    return result;
   }
   clearTemporary(actorId?: string) {
     for (const [id, e] of this.temporary) {
