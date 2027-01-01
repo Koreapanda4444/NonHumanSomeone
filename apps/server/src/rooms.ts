@@ -1,3 +1,6 @@
+import { historyPage } from '../../../packages/core/src/message-history.js';
+import { CharacterCatalog } from '../../../packages/core/src/characters.js';
+import { ceiling } from '../../../packages/core/src/policy.js';
 import { RoomNavigation } from '../../../packages/core/src/room-navigation.js';
 import { conversationPreferenceSchema } from '../../../packages/core/src/conversation-preferences.js';
 import { deleteRoom } from '../../../packages/core/src/room-lifecycle.js';
@@ -114,36 +117,43 @@ export function registerRooms(app: Express, deps: AppDependencies) {
   });
   app.get('/api/v1/rooms/:id/messages', (req, res) => {
     const r = roomAccess(deps, req);
+    const cap = ceiling(
+      r.rating,
+      new CharacterCatalog(store).revision(r.characterId, r.revision).rating,
+      store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
+      store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)?.value ??
+        0,
+    );
+    const readable = historyPage(engine.turns(r.id), {}, now(), cap),
+      quotes = new Map(
+        readable.filter((t) => t.role === 'user' || t.status === 'sent').map((t) => [t.id, t]),
+      );
     res.json(
-      engine
-        .turns(r.id)
-        .filter((t) => !t.deleted && t.expiresAt > now())
-        .map((t) => ({
-          ...t,
-          pieces:
-            t.status === 'sent' || t.imported
-              ? t.pieces
-              : t.pieces?.slice(0, t.deliveredPieces ?? 0),
-          text:
-            (t.deliveredPieces ?? 0) > 0 && t.status !== 'sent'
-              ? (t.pieces ?? []).slice(0, t.deliveredPieces).join('\n\n')
-              : t.role === 'assistant' && t.status !== 'sent' && !t.imported
-                ? ''
-                : t.text,
-          attachments: (t.attachmentIds ?? []).map((id) => {
-            try {
-              return (
-                deps.media?.publicMetadata(deps.media.metadata(req.user!.id, id)) ?? {
-                  id,
-                  mime: 'expired',
-                  name: '사용할 수 없는 파일',
-                }
-              );
-            } catch {
-              return { id, mime: 'expired', name: '만료된 파일' };
-            }
-          }),
-        })),
+      historyPage(readable, req.query, now(), cap).map((t) => ({
+        ...t,
+        quote: t.replyTo ? quotes.get(t.replyTo)?.text.slice(0, 160) : undefined,
+        pieces:
+          t.status === 'sent' || t.imported ? t.pieces : t.pieces?.slice(0, t.deliveredPieces ?? 0),
+        text:
+          (t.deliveredPieces ?? 0) > 0 && t.status !== 'sent'
+            ? (t.pieces ?? []).slice(0, t.deliveredPieces).join('\n\n')
+            : t.role === 'assistant' && t.status !== 'sent' && !t.imported
+              ? ''
+              : t.text,
+        attachments: (t.attachmentIds ?? []).map((id) => {
+          try {
+            return (
+              deps.media?.publicMetadata(deps.media.metadata(req.user!.id, id)) ?? {
+                id,
+                mime: 'expired',
+                name: '사용할 수 없는 파일',
+              }
+            );
+          } catch {
+            return { id, mime: 'expired', name: '만료된 파일' };
+          }
+        }),
+      })),
     );
   });
   const messageSchema = z

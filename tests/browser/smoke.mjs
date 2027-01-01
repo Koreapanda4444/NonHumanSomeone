@@ -123,6 +123,12 @@ try {
     buffer: Buffer.from('synthetic attachment text'),
   });
   await expect(page.locator('.composer .tag').filter({ hasText: 'sample.txt' })).toBeVisible();
+  await page.getByLabel('메시지', { exact: true }).fill('한글 조합 🐼');
+  await page
+    .getByLabel('메시지', { exact: true })
+    .dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, keyCode: 229 });
+  await expect(page.getByLabel('메시지', { exact: true })).toHaveValue('한글 조합 🐼');
+  await expect(page.locator('[data-role=user]')).toHaveCount(0);
   await page.getByLabel('메시지', { exact: true }).fill('게임 이름을 기억할 준비');
   await page.getByRole('button', { name: '보내기', exact: true }).click();
   await expect(page.locator('[data-role=assistant] .message-body')).toContainText('모의');

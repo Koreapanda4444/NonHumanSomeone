@@ -1,7 +1,7 @@
 import { MediaGallery } from './MediaGallery.js';
 import { useTimezone } from './Timezone.js';
 import { useVoice } from './Voice.js';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { api, uploadFile, errorText, type User } from './api.js';
 import type { Room } from './Workspace.js';
 export interface Turn {
@@ -14,6 +14,8 @@ export interface Turn {
   status: string;
   sourceEventId: string;
   at: number;
+  sequence: number;
+  quote?: string;
   replyTo?: string;
   reasonCode?: string;
   regeneratedFrom?: string;
@@ -63,6 +65,9 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     [error, setError] = useState(''),
     [connection, setConnection] = useState('연결 중'),
     [sending, setSending] = useState(false),
+    [hasOlder, setHasOlder] = useState(false),
+    [loadingOlder, setLoadingOlder] = useState(false),
+    [unread, setUnread] = useState(false),
     [characters, setCharacters] = useState<{ id: string; name: string; active: boolean }[]>([]);
   const voice = useVoice(
     room.id,
@@ -71,7 +76,12 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
   );
   const activeRoom = useRef(room.id),
     bottom = useRef<HTMLDivElement>(null);
-  const loadRef = useRef<() => void>(() => {});
+  const loadRef = useRef<() => void>(() => {}),
+    messages = useRef<HTMLDivElement>(null),
+    oldest = useRef<number | undefined>(undefined),
+    sticky = useRef(true),
+    prependHeight = useRef<number | undefined>(undefined),
+    latest = useRef('');
   useEffect(() => {
     activeRoom.current = room.id;
     setTurns([]);
@@ -80,12 +90,30 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     setText('');
     setError('');
     setConnection('연결 중');
+    oldest.current = undefined;
+    sticky.current = true;
+    setUnread(false);
+    setHasOlder(false);
     const abort = new AbortController(),
       id = room.id;
     const load = () => {
-      api<Turn[]>(`/rooms/${id}/messages`, 'GET', undefined, abort.signal)
+      api<Turn[]>(
+        `/rooms/${id}/messages?${oldest.current === undefined ? 'limit=51' : 'from=' + oldest.current}`,
+        'GET',
+        undefined,
+        abort.signal,
+      )
         .then((result) => {
-          if (activeRoom.current === id) setTurns(result);
+          if (activeRoom.current === id) {
+            if (oldest.current === undefined) {
+              setHasOlder(result.length > 50);
+              result = result.slice(-50);
+              oldest.current = result[0]?.sequence;
+            }
+            if (!sticky.current && result.at(-1)?.id !== latest.current) setUnread(true);
+            latest.current = result.at(-1)?.id ?? '';
+            setTurns(result);
+          }
         })
         .catch((e) => {
           if (!abort.signal.aborted && activeRoom.current === id) setError(errorText(e));
@@ -117,14 +145,51 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
       .then(setCharacters)
       .catch(() => {});
   }, []);
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' });
+  useLayoutEffect(() => {
+    const box = messages.current;
+    if (!box) return;
+    if (prependHeight.current !== undefined) {
+      box.scrollTop += box.scrollHeight - prependHeight.current;
+      prependHeight.current = undefined;
+    } else if (sticky.current) box.scrollTop = box.scrollHeight;
   }, [turns]);
+  async function older() {
+    if (loadingOlder || oldest.current === undefined) return;
+    const destination = room.id;
+    setLoadingOlder(true);
+    try {
+      const rows = await api<Turn[]>(
+        `/rooms/${destination}/messages?before=${oldest.current}&limit=51`,
+      );
+      if (activeRoom.current !== destination) return;
+      setHasOlder(rows.length > 50);
+      const page = rows.slice(-50);
+      prependHeight.current = messages.current?.scrollHeight;
+      sticky.current = false;
+      oldest.current = page[0]?.sequence ?? oldest.current;
+      setTurns((current) =>
+        [...page, ...current].filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i),
+      );
+    } catch (e) {
+      if (activeRoom.current === destination) setError(errorText(e));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+  function newest() {
+    sticky.current = true;
+    setUnread(false);
+    const box = messages.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
   async function send(e?: FormEvent) {
     e?.preventDefault();
     if ((!text.trim() && !files.length) || sending || uploading) return;
     const destination = room.id,
       body = text || '첨부파일을 함께 확인해줘.';
+    sticky.current = true;
+    setUnread(false);
     setSending(true);
     setError('');
     try {
@@ -237,7 +302,22 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
           </label>
         )}
       </div>
-      <div className="messages" role="log" aria-label="대화 이력">
+      <div
+        ref={messages}
+        className="messages"
+        role="log"
+        aria-label="대화 이력"
+        onScroll={(e) => {
+          const box = e.currentTarget;
+          sticky.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+          if (sticky.current) setUnread(false);
+        }}
+      >
+        {hasOlder && (
+          <button disabled={loadingOlder} onClick={() => void older()}>
+            {loadingOlder ? '기록 불러오는 중' : '이전 기록 불러오기'}
+          </button>
+        )}
         {turns.length === 0 && (
           <div className="empty">
             <div className="avatar">
@@ -264,13 +344,37 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             data-role={t.role}
           >
             <div className="message-author">
+              <span className="speaker-avatar" aria-hidden="true">
+                {t.role === 'assistant' ? (
+                  <img
+                    alt=""
+                    src={
+                      '/api/v1/characters/' + room.characterId + '/avatar?revision=' + room.revision
+                    }
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  (t.senderId === user.id
+                    ? user.name
+                    : (directory.find((u) => u.id === (t.actorId ?? t.senderId))?.name ?? '참여자')
+                  ).slice(0, 1)
+                )}
+                {t.role === 'assistant'
+                  ? (characters.find((c) => c.id === room.characterId)?.name.slice(0, 1) ?? 'N')
+                  : ''}
+              </span>
               {t.role === 'assistant'
                 ? (characters.find((c) => c.id === room.characterId)?.name ?? '캐릭터')
                 : t.senderId === user.id || t.actorId === user.id
                   ? user.name
                   : (directory.find((u) => u.id === t.senderId || u.id === t.actorId)?.name ??
                     '참여자 ' + t.senderId.slice(-6))}
-              <time>
+              <time
+                dateTime={new Date(t.at).toISOString()}
+                title={new Date(t.at).toLocaleString('ko-KR', { timeZone: timezone })}
+              >
                 {new Date(t.at).toLocaleTimeString('ko-KR', {
                   hour: '2-digit',
                   minute: '2-digit',
@@ -280,7 +384,10 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             </div>
             {t.replyTo && (
               <div className="reply-preview">
-                ↳ {turns.find((x) => x.id === t.replyTo)?.text.slice(0, 90) ?? '이전 메시지'}
+                ↳{' '}
+                {turns.find((x) => x.id === t.replyTo)?.text.slice(0, 90) ??
+                  t.quote ??
+                  '삭제되었거나 볼 수 없는 메시지'}
               </div>
             )}
             {t.regeneratedFrom && <span className="badge">다시 생성한 답변</span>}
@@ -292,7 +399,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             {t.text &&
               (t.pieces?.length ? t.pieces : [t.text]).map((piece, i) => (
                 <div className="message-body" key={i}>
-                  {piece}
+                  <MessageBody text={piece} />
                 </div>
               ))}
             {t.attachments?.map((file) => (
@@ -367,6 +474,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
         ))}
         <div ref={bottom} />
       </div>
+      {unread && (
+        <button className="new-messages" onClick={newest}>
+          새 메시지로 이동 ↓
+        </button>
+      )}
       <form className="composer" onSubmit={(e) => void send(e)}>
         {reply && (
           <div className="reply-preview">
@@ -460,7 +572,12 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
             maxLength={20000}
             placeholder="희수에게 메시지 보내기"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.nativeEvent.keyCode !== 229
+              ) {
                 e.preventDefault();
                 void send();
               }
@@ -486,5 +603,21 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
         )}
       </form>
     </section>
+  );
+}
+
+function MessageBody({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(```[\s\S]*?```)/g).map((part, i) =>
+        part.startsWith('```') ? (
+          <pre key={i} tabIndex={0}>
+            <code>{part.replace(/^```[^\n]*\n?/, '').replace(/```$/, '')}</code>
+          </pre>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
   );
 }
