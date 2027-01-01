@@ -8,7 +8,7 @@ import { acquireDataLock } from '../apps/server/src/data-lock.js';
 test('C177 SIGTERM during actual server startup aborts a synthetic pending connector and releases its own data lock before opening HTTP', async () => {
   const data = mkdtempSync(join(tmpdir(), 'nhs-startup-stop-'));
   const source =
-    "import { start } from './apps/server/src/main.ts'; start({connectDiscord:async(...args)=>{const signal=args[5];process.stdout.write('SYNTHETIC_STARTUP_WAITING\\n');await new Promise(resolve=>{if(signal.aborted)return resolve();signal.addEventListener('abort',resolve,{once:true});});throw signal.reason;}}).catch(error=>{if(error.name!=='AbortError'){process.stderr.write('Synthetic startup did not cancel cleanly');process.exitCode=1;}});";
+    "import { start } from './apps/server/src/main.ts'; const keepAlive=setInterval(()=>{},1000);start({connectDiscord:async(...args)=>{const signal=args[5];process.stdout.write('SYNTHETIC_STARTUP_WAITING\\n');await new Promise(resolve=>{if(signal.aborted)return resolve();signal.addEventListener('abort',resolve,{once:true});});throw signal.reason;}}).catch(error=>{clearInterval(keepAlive);if(error.name==='AbortError')process.stdout.write('SYNTHETIC_SHUTDOWN_COMPLETED\\n');if(error.name!=='AbortError'){process.stderr.write('Synthetic startup did not cancel cleanly');process.exitCode=1;}});";
   const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], {
     env: {
       ...process.env,
@@ -50,6 +50,7 @@ test('C177 SIGTERM during actual server startup aborts a synthetic pending conne
     const stopped = await exit;
     clearTimeout(timer);
     assert.deepEqual(stopped, { code: 0, signal: null }, errors);
+    assert.match(output, /SYNTHETIC_SHUTDOWN_COMPLETED/);
     const release = await acquireDataLock(data);
     await release();
   } finally {

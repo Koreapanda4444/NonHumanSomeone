@@ -39,6 +39,8 @@ import { InstagramAdapter } from '../../../packages/adapters/src/instagram/adapt
 export async function start(runtime: { connectDiscord?: typeof connectDiscord } = {}) {
   const config = loadConfig(),
     lifecycle = new Lifecycle();
+  let detachSignals = () => {};
+  lifecycle.onClose(() => detachSignals());
   const release = await acquireDataLock(config.DATA_DIR);
   lifecycle.onClose(release);
   try {
@@ -218,10 +220,10 @@ export async function start(runtime: { connectDiscord?: typeof connectDiscord } 
         process.exitCode = 1;
       });
     };
-    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);
-    lifecycle.onClose(() => {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, shutdown);
+    detachSignals = () => {
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, shutdown);
-    });
+    };
     await lifecycle.track(platforms.start());
     lifecycle.abort.signal.throwIfAborted();
     const { app, schedules } = createApp({
