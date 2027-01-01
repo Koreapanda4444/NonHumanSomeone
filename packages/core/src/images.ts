@@ -84,6 +84,7 @@ export class ImageController {
       room: Room,
       bytes: Uint8Array,
       mime: string,
+      provenance?: { requestId: string; rootRequestId: string; sourceTurnId: string },
     ) => Promise<string>,
     private now = () => Date.now(),
     readonly dailyLimit = 10,
@@ -192,7 +193,11 @@ export class ImageController {
       };
       const result = await provider.generate(imagePrompt(request), input.signal, options);
       input.signal?.throwIfAborted();
-      const mediaId = await this.save(input.actorId, input.room, result.bytes, result.mime);
+      const mediaId = await this.save(input.actorId, input.room, result.bytes, result.mime, {
+        requestId,
+        rootRequestId,
+        sourceTurnId: requestId + ':assistant',
+      });
       this.store.put('usage', {
         id,
         provider: provider.name + ':image',

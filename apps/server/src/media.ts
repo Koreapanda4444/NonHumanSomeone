@@ -1,9 +1,27 @@
+import { z } from 'zod';
+import { roomAccess } from './rooms.js';
 import { tracked } from './app.js';
 import express, { type Express } from 'express';
 import type { AppDependencies } from './app.js';
 import { ApiError } from './app.js';
 import { param } from './rooms.js';
 export function registerMedia(app: Express, deps: AppDependencies) {
+  app.get('/api/v1/rooms/:id/media', (req, res) => {
+    if (!deps.media) throw new ApiError(503, 'Media unavailable');
+    const room = roomAccess(deps, req, param(req, 'id'));
+    const query = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(50).default(20),
+      })
+      .parse(req.query);
+    res.json(deps.media.list(req.user!.id, room.id, query.page, query.pageSize));
+  });
+  app.patch('/api/v1/media/:id', (req, res) => {
+    if (!deps.media) throw new ApiError(503, 'Media unavailable');
+    const { expiresAt } = z.object({ expiresAt: z.number().finite() }).strict().parse(req.body);
+    res.json(deps.media.setExpiry(req.user!.id, param(req, 'id'), expiresAt));
+  });
   app.post(
     '/api/v1/media',
     express.raw({ type: () => true, limit: '10mb' }),

@@ -36,8 +36,18 @@ export function configureImages(
   const controller = new ImageController(
     engine.store,
     provider,
-    async (actor, room, bytes, mime) =>
-      (await media.create(actor, room.id, Buffer.from(bytes), mime, 'generated-image')).id,
+    async (actor, room, bytes, mime, provenance) =>
+      (
+        await media.create(
+          actor,
+          room.id,
+          Buffer.from(bytes),
+          mime,
+          'generated-image',
+          86400000,
+          provenance,
+        )
+      ).id,
     undefined,
     Number.isInteger(daily) && daily > 0 ? daily : 10,
   );

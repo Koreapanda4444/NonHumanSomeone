@@ -763,3 +763,20 @@ details > summary {
   height: 100%;
   object-fit: cover;
 }
+
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+}
+.media-grid img {
+  width: 100%;
+  height: 140px;
+  object-fit: contain;
+}
+.image-history {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  max-height: 35vh;
+  overflow: auto;
+}

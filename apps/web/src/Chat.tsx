@@ -1,3 +1,4 @@
+import { MediaGallery } from './MediaGallery.js';
 import { useTimezone } from './Timezone.js';
 import { useVoice } from './Voice.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -203,6 +204,7 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
   const source = (turn: Turn) => turns.find((t) => t.id === turn.sourceEventId + ':user');
   return (
     <section className="chat" aria-label="채팅">
+      <MediaGallery key={room.id} room={room} />
       <div className="chat-meta">
         <span className="connection">
           <i />

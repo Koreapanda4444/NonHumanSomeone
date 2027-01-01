@@ -57,6 +57,10 @@ export interface Media {
   backend: string;
   key: string;
   rating?: number;
+  createdAt?: number;
+  requestId?: string;
+  rootRequestId?: string;
+  sourceTurnId?: string;
 }
 export function sniff(bytes: Buffer, mime: string) {
   if (bytes.length > 10 * 1024 * 1024 || !bytes.length)
@@ -94,6 +98,7 @@ export class MediaService {
     mime: string,
     name: string,
     ttl = 86400000,
+    provenance?: { requestId: string; rootRequestId: string; sourceTurnId: string },
   ) {
     const room = this.store.get<Room>('rooms', roomId);
     if (!room || !isMember(this.store, roomId, ownerId)) throw Error('Forbidden file destination');
@@ -103,6 +108,8 @@ export class MediaService {
       media: Media = {
         id,
         key: id,
+        createdAt: this.now(),
+        ...provenance,
         ownerId,
         roomId,
         mime,
@@ -143,7 +150,65 @@ export class MediaService {
         (room.kind !== 'group' || !isMember(this.store, room.id, actorId)))
     )
       throw Error('Forbidden file');
+    if (media.sourceTurnId && room.kind !== 'temporary') {
+      const source = this.store.get<{
+        id: string;
+        roomId: string;
+        deleted?: boolean;
+        expiresAt: number;
+      }>('turns', media.sourceTurnId);
+      if (!source || source.roomId !== room.id || source.deleted || source.expiresAt <= this.now())
+        throw Error('Image source unavailable');
+    }
     return media;
+  }
+  list(actorId: string, roomId: string, page = 1, pageSize = 20) {
+    const room = this.store.get<Room>('rooms', roomId);
+    if (!room || !isMember(this.store, roomId, actorId)) throw Error('Forbidden media history');
+    if (
+      !Number.isInteger(page) ||
+      page < 1 ||
+      !Number.isInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 50
+    )
+      throw Error('Invalid media page');
+    if (room.kind === 'temporary') return { page, pageSize, total: 0, items: [] };
+    const all = this.store
+      .list<Media>('media')
+      .filter((m) => {
+        if (m.roomId !== roomId || !m.mime.startsWith('image/')) return false;
+        try {
+          this.metadata(actorId, m.id);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
+    return {
+      page,
+      pageSize,
+      total: all.length,
+      items: all
+        .slice((page - 1) * pageSize, page * pageSize)
+        .map((m) => ({ ...this.publicMetadata(m), canDelete: m.ownerId === actorId })),
+    };
+  }
+  setExpiry(actorId: string, id: string, expiresAt: number) {
+    const m = this.metadata(actorId, id);
+    if (
+      m.ownerId !== actorId ||
+      !Number.isFinite(expiresAt) ||
+      expiresAt <= this.now() ||
+      expiresAt > this.now() + 30 * 86400000
+    )
+      throw Error('Invalid media expiry');
+    const next = { ...m, expiresAt };
+    const temporary = this.ephemeral.get(id);
+    if (temporary) this.ephemeral.set(id, { ...temporary, media: next });
+    else this.store.put('media', next);
+    return this.publicMetadata(next);
   }
   async read(actorId: string, id: string) {
     const media = this.metadata(actorId, id);
