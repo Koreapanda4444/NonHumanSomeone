@@ -1,3 +1,5 @@
+import { parseRelativeTime } from '../../../packages/core/src/relative-time.js';
+import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { MemoryReview } from '../../../packages/core/src/memory-review.js';
 import { MemoryIndex } from '../../../packages/core/src/embeddings.js';
 import {
@@ -509,6 +511,38 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
           : service.withdraw(summary.id, req.user!.id, ctx.now, action === 'cancel'),
       );
     });
+  app.post('/api/v1/rooms/:id/time/parse', (req, res) => {
+    const room = roomAccess(deps, req),
+      input = z
+        .object({
+          text: z.string().min(1).max(300),
+          timezone: timezoneSchema.optional(),
+          sourceTurnId: z.string().optional(),
+        })
+        .strict()
+        .parse(req.body);
+    let at = deps.now?.() ?? engine.clock.now();
+    if (input.sourceTurnId) {
+      const turn = engine.findTurn(input.sourceTurnId);
+      if (
+        !turn ||
+        turn.roomId !== room.id ||
+        turn.deleted ||
+        turn.expiresAt <= at ||
+        turn.role !== 'user' ||
+        (turn.actorId ?? turn.senderId) !== req.user!.id
+      )
+        throw new ApiError(404, 'Source not available');
+      at = turn.at;
+    }
+    res.json(
+      parseRelativeTime(
+        input.text,
+        at,
+        input.timezone ?? new Timezones(store).forActor(req.user!.id).timezone,
+      ),
+    );
+  });
   app.get('/api/v1/schedules', (req, res) =>
     res.json(store.list<Schedule>('schedules').filter((s) => s.ownerId === req.user!.id)),
   );
