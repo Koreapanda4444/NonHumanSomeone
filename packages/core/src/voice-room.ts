@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Engine } from './engine.js';
 import type { SpeechService } from './speech.js';
-import { incomingSchema } from './types.js';
+import { incomingSchema, type IncomingEvent } from './types.js';
+import type { Room } from './ports.js';
 import { actorFor } from './scopes.js';
 import { RoomQueue } from './inbox.js';
 import { DeliveryCancelled } from './outbox.js';
@@ -43,6 +44,7 @@ export class VoiceRooms {
     readonly speech: SpeechService,
     private join: (options: VoiceJoin) => Promise<VoiceHandle>,
     private announce: (guildId: string, text: string) => Promise<void> = async () => {},
+    private prepareRoom?: (event: IncomingEvent) => Room,
   ) {}
   snapshot(guildId: string) {
     const s = this.sessions.get(guildId);
@@ -254,7 +256,7 @@ export class VoiceRooms {
         mentioned: true,
         kind: 'audio',
       });
-      const room = this.engine.roomFor(event),
+      const room = this.prepareRoom?.(event) ?? this.engine.roomFor(event),
         actor = actorFor(this.engine.store, event);
       this.engine.store.put('members', {
         id: room.id + ':' + actor,

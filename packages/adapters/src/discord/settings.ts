@@ -16,6 +16,8 @@ const schema = z
     followupWindowMs: followupWindowSchema.optional(),
   })
   .strict();
+const roomChannel = (room: Room) =>
+  room.externalRoomId?.slice((room.guildId?.length ?? 0) + 1).replace(/^voice:/, '');
 export type GuildSettings = z.infer<typeof schema> & { id: string };
 export class DiscordSettings {
   constructor(readonly store: Repository) {}
@@ -54,19 +56,31 @@ export class DiscordSettings {
       else this.store.remove('settings', id);
       for (let room of this.store.list<Room>('rooms'))
         if (room.guildId === guildId) {
-          const parent = room.externalRoomId?.slice(guildId.length + 1);
-          if (!characterId && (room.threadId === channelId || parent === channelId))
-            room = new CharacterCatalog(this.store).bind(
-              room.id,
-              this.get(guildId).characterId ?? 'heesu',
-            );
+          const parent = roomChannel(room),
+            explicitChild =
+              room.threadId &&
+              room.threadId !== channelId &&
+              this.store.get(
+                'settings',
+                'discord-character:' + JSON.stringify([guildId, room.threadId]),
+              );
+          if (
+            !characterId &&
+            !explicitChild &&
+            (room.threadId === channelId || parent === channelId)
+          ) {
+            const selected = this.assignment(room),
+              target = selected.source === 'room' ? 'heesu' : selected.characterId;
+            if (room.characterId !== target)
+              room = new CharacterCatalog(this.store).bind(room.id, target);
+          }
           this.apply(room);
         }
       permissionChange(this.store);
     });
   }
   assignment(room: Room) {
-    const parent = room.externalRoomId?.slice((room.guildId?.length ?? 0) + 1);
+    const parent = roomChannel(room);
     for (const channel of [room.threadId, parent]) {
       if (!channel) continue;
       const value = this.store.get<{ id: string; characterId: string }>(

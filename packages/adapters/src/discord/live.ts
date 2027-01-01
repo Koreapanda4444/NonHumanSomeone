@@ -59,6 +59,7 @@ export async function connectDiscord(
         async (guildId, text) => {
           await announce.get(guildId)?.(text);
         },
+        (event) => new DiscordSettings(engine.store).apply(engine.roomFor(event)),
       )
     : undefined;
   if (voice)
