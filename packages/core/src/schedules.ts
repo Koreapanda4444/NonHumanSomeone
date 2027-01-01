@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Repository, Room } from './ports.js';
+import { timezoneSchema } from './timezones.js';
 import { isMember } from './scopes.js';
 export interface Schedule {
   id: string;
@@ -15,6 +16,8 @@ export interface Schedule {
   quietEnd: string;
   status: 'queued' | 'sending' | 'sent' | 'cancelled' | 'missed' | 'unknown';
   sentAt?: number;
+  revision?: number;
+  requestId?: string;
 }
 const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 export function quiet(now: number, timezone: string, start = '22:00', end = '08:00') {
@@ -56,10 +59,54 @@ export class Schedules {
       input.text.length > 2000
     )
       throw Error('Explicit future time text and consent required');
+    timezoneSchema.parse(input.timezone);
     quiet(now, input.timezone, input.quietStart, input.quietEnd);
-    const schedule: Schedule = { ...input, id: randomUUID(), ownerId: actorId, status: 'queued' };
+    if (input.requestId) {
+      z.string().min(8).max(100).parse(input.requestId);
+      const prior = this.store
+        .list<Schedule>('schedules')
+        .find((s) => s.ownerId === actorId && s.requestId === input.requestId);
+      if (prior) {
+        if (
+          ['roomId', 'dueAt', 'timezone', 'text', 'kind'].some(
+            (k) => prior[k as keyof Schedule] !== input[k as keyof typeof input],
+          )
+        )
+          throw Error('Request ID already used for different schedule');
+        return prior;
+      }
+    }
+    const schedule: Schedule = {
+      ...input,
+      id: randomUUID(),
+      ownerId: actorId,
+      revision: 1,
+      status: 'queued',
+    };
     this.store.put('schedules', schedule);
     return schedule;
+  }
+  update(
+    actorId: string,
+    id: string,
+    input: Omit<Schedule, 'id' | 'ownerId' | 'status'>,
+    now: number,
+  ) {
+    return this.store.transaction(() => {
+      const old = this.store.get<Schedule>('schedules', id);
+      if (!old || old.ownerId !== actorId || old.status !== 'queued')
+        throw Error('Only own queued schedule can be edited');
+      const validated = this.create(actorId, { ...input, requestId: undefined }, now);
+      this.store.remove('schedules', validated.id);
+      const next = {
+        ...validated,
+        id,
+        requestId: old.requestId,
+        revision: (old.revision ?? 1) + 1,
+      };
+      this.store.put('schedules', next);
+      return next;
+    });
   }
   cancel(actorId: string, id: string) {
     const s = this.store.get<Schedule>('schedules', id);
@@ -71,7 +118,8 @@ export class Schedules {
     const room = this.store.get<Room>('rooms', s.roomId);
     if (
       !current?.consent ||
-      current.status === 'cancelled' ||
+      !['queued', 'sending'].includes(current.status) ||
+      (current.revision ?? 1) !== (s.revision ?? 1) ||
       !room ||
       !isMember(this.store, s.roomId, s.ownerId)
     )

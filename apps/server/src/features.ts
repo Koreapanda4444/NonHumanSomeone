@@ -1,4 +1,4 @@
-import { parseRelativeTime } from '../../../packages/core/src/relative-time.js';
+import { localCandidates, parseRelativeTime } from '../../../packages/core/src/relative-time.js';
 import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { MemoryReview } from '../../../packages/core/src/memory-review.js';
 import { MemoryIndex } from '../../../packages/core/src/embeddings.js';
@@ -547,24 +547,54 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
   app.get('/api/v1/schedules', (req, res) =>
     res.json(store.list<Schedule>('schedules').filter((s) => s.ownerId === req.user!.id)),
   );
-  app.post('/api/v1/schedules', (req, res) => {
-    const input = z
-      .object({
-        roomId: z.string(),
-        dueAt: z.number(),
-        timezone: z.string(),
-        text: z.string(),
-        kind: z.enum(['reminder', 'followup']).default('reminder'),
-        consent: z.literal(true),
-        quietStart: z.string().default('22:00'),
-        quietEnd: z.string().default('08:00'),
-      })
-      .strict()
-      .parse(req.body);
+  const scheduleInput = z
+    .object({
+      roomId: z.string(),
+      dueAt: z.number().finite().optional(),
+      localTime: z.string().optional(),
+      timezone: timezoneSchema,
+      text: z.string(),
+      kind: z.enum(['reminder', 'followup']).default('reminder'),
+      consent: z.literal(true),
+      quietStart: z.string().default('22:00'),
+      quietEnd: z.string().default('08:00'),
+      requestId: z.string().min(8).max(100).optional(),
+    })
+    .strict()
+    .refine(
+      (x) => (x.dueAt === undefined) !== (x.localTime === undefined),
+      'Specify UTC or local time',
+    );
+  const validateSchedule = (req: Parameters<typeof roomAccess>[1]) => {
+    const input = scheduleInput.parse(req.body);
     if (roomAccess(deps, req, input.roomId).platform === 'instagram')
       throw new ApiError(400, 'Unsolicited Instagram schedules are disabled');
-    res.status(201).json(schedules.create(req.user!.id, input, deps.now?.() ?? Date.now()));
-  });
+    const candidates = input.localTime
+      ? localCandidates(input.localTime, input.timezone)
+      : [input.dueAt!];
+    if (candidates.length !== 1)
+      throw new ApiError(
+        400,
+        'Time is ambiguous or nonexistent. Confirm an exact UTC instant and timezone.',
+      );
+    const { localTime: _local, ...rest } = input;
+    return { ...rest, dueAt: candidates[0]! };
+  };
+  app.post('/api/v1/schedules', (req, res) =>
+    res
+      .status(201)
+      .json(schedules.create(req.user!.id, validateSchedule(req), deps.now?.() ?? Date.now())),
+  );
+  app.patch('/api/v1/schedules/:id', (req, res) =>
+    res.json(
+      schedules.update(
+        req.user!.id,
+        param(req, 'id'),
+        validateSchedule(req),
+        deps.now?.() ?? Date.now(),
+      ),
+    ),
+  );
   app.delete('/api/v1/schedules/:id', (req, res) => {
     schedules.cancel(req.user!.id, param(req, 'id'));
     res.json({ ok: true });

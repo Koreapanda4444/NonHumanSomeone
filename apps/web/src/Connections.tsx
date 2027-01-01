@@ -1,3 +1,4 @@
+import { localParts } from '../../../packages/core/src/timezones.js';
 import { useTimezone } from './Timezone.js';
 import type {
   ConversationPreference,
@@ -21,6 +22,9 @@ interface Schedule {
   timezone: string;
   status: string;
   roomId: string;
+  kind: 'reminder' | 'followup';
+  quietStart: string;
+  quietEnd: string;
 }
 interface Device {
   id: string;
@@ -40,6 +44,8 @@ export function ConnectionsPage({
   onLogout: () => void;
 }) {
   const timezone = useTimezone();
+  const [editingSchedule, setEditingSchedule] = useState<Schedule>();
+  const scheduleRequest = useRef(crypto.randomUUID());
   const [ownScope, setOwnScope] = useState<PreferenceScope>('room'),
     [ownPreference, setOwnPreference] = useState<ConversationPreference>({}),
     [ownSnapshot, setOwnSnapshot] = useState<{
@@ -181,17 +187,26 @@ export function ConnectionsPage({
     if (!room) return;
     const data = new FormData(e.currentTarget),
       form = e.currentTarget;
-    const result = await change('/schedules', 'POST', {
-      roomId: room.id,
-      text: String(data.get('text')),
-      dueAt: new Date(String(data.get('time'))).getTime(),
-      timezone: String(data.get('timezone')),
-      kind: String(data.get('kind')),
-      consent: data.get('consent') === 'on',
-      quietStart: String(data.get('quietStart')),
-      quietEnd: String(data.get('quietEnd')),
-    });
-    if (result) form.reset();
+    const result = await change(
+      editingSchedule ? '/schedules/' + editingSchedule.id : '/schedules',
+      editingSchedule ? 'PATCH' : 'POST',
+      {
+        roomId: room.id,
+        text: String(data.get('text')),
+        localTime: String(data.get('time')),
+        requestId: scheduleRequest.current,
+        timezone: String(data.get('timezone')),
+        kind: String(data.get('kind')),
+        consent: data.get('consent') === 'on',
+        quietStart: String(data.get('quietStart')),
+        quietEnd: String(data.get('quietEnd')),
+      },
+    );
+    if (result) {
+      form.reset();
+      setEditingSchedule(undefined);
+      scheduleRequest.current = crypto.randomUUID();
+    }
   }
   const roomChange = (value: unknown) => {
     if (room) void change(`/rooms/${room.id}/settings`, 'PATCH', value);
@@ -620,60 +635,98 @@ export function ConnectionsPage({
       <section className="card">
         <h2>예약과 후속 확인</h2>
         {room && room.kind !== 'temporary' ? (
-          <form onSubmit={(e) => void schedule(e)}>
+          <form key={editingSchedule?.id ?? 'new'} onSubmit={(e) => void schedule(e)}>
+            <p>
+              목적지: {room.name} ({room.platform}) · {editingSchedule ? '예약 수정' : '새 예약'}
+            </p>
             <div className="form-grid">
               <label>
                 알림 내용
-                <input name="text" required maxLength={2000} />
+                <input name="text" required maxLength={2000} defaultValue={editingSchedule?.text} />
               </label>
               <label>
                 종류
-                <select name="kind">
+                <select name="kind" defaultValue={editingSchedule?.kind ?? 'reminder'}>
                   <option value="reminder">예약 알림</option>
                   <option value="followup">동의한 후속 확인</option>
                 </select>
               </label>
               <label>
                 날짜와 시간
-                <input type="datetime-local" name="time" required />
+                <input
+                  type="datetime-local"
+                  name="time"
+                  required
+                  defaultValue={
+                    editingSchedule
+                      ? (() => {
+                          const p = localParts(editingSchedule.dueAt, editingSchedule.timezone);
+                          return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+                        })()
+                      : undefined
+                  }
+                />
               </label>
               <label>
                 시간대
                 <input
                   name="timezone"
-                  defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  defaultValue={editingSchedule?.timezone ?? timezone}
                   required
                 />
               </label>
               <label>
                 쉬는 시간 시작
-                <input name="quietStart" type="time" defaultValue="22:00" required />
+                <input
+                  name="quietStart"
+                  type="time"
+                  defaultValue={editingSchedule?.quietStart ?? '22:00'}
+                  required
+                />
               </label>
               <label>
-                쉬는 시간 끝<input name="quietEnd" type="time" defaultValue="08:00" required />
+                쉬는 시간 끝
+                <input
+                  name="quietEnd"
+                  type="time"
+                  defaultValue={editingSchedule?.quietEnd ?? '08:00'}
+                  required
+                />
               </label>
             </div>
             <label className="check-label">
               <input name="consent" type="checkbox" required />
               선택한 시각과 이 방으로만 알림을 보내는 데 동의해요.
             </label>
-            <button className="primary">예약 등록</button>
+            <button className="primary">{editingSchedule ? '수정 확정' : '예약 등록'}</button>
+            {editingSchedule && (
+              <button type="button" onClick={() => setEditingSchedule(undefined)}>
+                수정 닫기
+              </button>
+            )}
           </form>
         ) : (
           <p>개인 또는 그룹 대화를 선택하면 예약할 수 있어요.</p>
         )}
-        {schedules.map((s) => (
-          <div className="card" key={s.id}>
-            <strong>{s.text}</strong>
-            <p>
-              {new Date(s.dueAt).toLocaleString('ko-KR', { timeZone: timezone })} · {s.timezone} ·{' '}
-              {s.status}
-            </p>
-            {s.status === 'queued' && (
-              <button onClick={() => void change(`/schedules/${s.id}`, 'DELETE')}>예약 취소</button>
-            )}
-          </div>
-        ))}
+        {schedules
+          .filter((s) => s.roomId === room?.id)
+          .map((s) => (
+            <div className="card" key={s.id}>
+              <strong>{s.text}</strong>
+              <p>
+                {new Date(s.dueAt).toLocaleString('ko-KR', { timeZone: timezone })} · {s.timezone} ·{' '}
+                {s.status}
+              </p>
+              {s.status === 'queued' && (
+                <div className="toolbar">
+                  <button onClick={() => setEditingSchedule(s)}>예약 수정</button>
+                  <button onClick={() => void change(`/schedules/${s.id}`, 'DELETE')}>
+                    예약 취소
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
       </section>
       <section className="card">
         <h2>로그인한 기기</h2>

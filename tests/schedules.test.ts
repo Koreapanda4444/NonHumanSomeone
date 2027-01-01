@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quiet, Schedules } from '../packages/core/src/schedules.js';
+import { quiet, Schedules, type Schedule } from '../packages/core/src/schedules.js';
 import { SqliteRepository } from '../packages/storage/src/index.js';
 import type { Room } from '../packages/core/src/ports.js';
 test('C27 quiet hours include midnight with timezone and exclude exact end boundary', () => {
@@ -54,4 +54,38 @@ test('C27 cancelled and startup-backlog schedules never send; each due item runs
   });
   assert.equal(calls, 1);
   s.close();
+});
+test('C132 request identity deduplicates clicks, edits invalidate stale delivery and cancellation wins before send', async () => {
+  const s = new SqliteRepository();
+  s.put('rooms', { id: 'r', kind: 'personal', ownerId: 'u', platform: 'web' });
+  s.put('members', { id: 'm', roomId: 'r', userId: 'u' });
+  const service = new Schedules(s, 100),
+    input = {
+      roomId: 'r',
+      dueAt: 200,
+      timezone: 'UTC',
+      text: 'one',
+      kind: 'reminder' as const,
+      consent: true,
+      quietStart: '00:00',
+      quietEnd: '00:00',
+      requestId: 'request-one',
+    };
+  try {
+    const first = service.create('u', input, 100);
+    assert.equal(service.create('u', input, 100).id, first.id);
+    assert.equal(s.list('schedules').length, 1);
+    assert.throws(() => service.create('u', { ...input, text: 'changed' }, 100));
+    assert.throws(() => service.update('other', first.id, input, 100));
+    const updated = service.update('u', first.id, { ...input, dueAt: 250 }, 100);
+    assert.equal(updated.revision, 2);
+    assert.equal(service.allowed(first, 250), false);
+    await service.tick(250, async (item, allowed) => {
+      service.cancel('u', item.id);
+      assert.equal(allowed(), false);
+    });
+    assert.equal(s.get<Schedule>('schedules', first.id)?.status, 'cancelled');
+  } finally {
+    s.close();
+  }
 });

@@ -12,6 +12,7 @@ export interface Room {
   kind: 'personal' | 'group' | 'temporary';
   ownerId: string;
   characterId: string;
+  platform: 'web' | 'discord' | 'instagram';
   revision: number;
   archived?: boolean;
   rating: number;
