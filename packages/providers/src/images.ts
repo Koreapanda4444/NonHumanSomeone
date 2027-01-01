@@ -1,3 +1,4 @@
+import type { ImageOptions, ImageCapabilities } from '../../core/src/image-request.js';
 import { z } from 'zod';
 import type { ImageProvider } from '../../core/src/images.js';
 import { post, type Fetch } from './http.js';
@@ -7,14 +8,24 @@ const base64 = z
   .regex(/^[A-Za-z0-9+/]+={0,2}$/);
 export class OpenAIImages implements ImageProvider {
   readonly name = 'openai';
+  readonly capabilities: ImageCapabilities = {
+    formats: ['auto', 'png'],
+    sizes: ['auto', '1024x1024'],
+  };
   constructor(
     private key: string,
-    private model: string,
+    readonly model: string,
     private transport: Fetch = fetch,
   ) {
     if (!key || !model) throw Error('OpenAI image settings required');
   }
-  async generate(prompt: string, signal?: AbortSignal) {
+  async generate(prompt: string, signal?: AbortSignal, options?: ImageOptions) {
+    if (
+      options &&
+      (!this.capabilities.formats.includes(options.format) ||
+        !this.capabilities.sizes.includes(options.size))
+    )
+      throw Error('Unsupported image options');
     const r = z
       .object({ data: z.array(z.object({ b64_json: base64 })).min(1) })
       .parse(
@@ -31,14 +42,21 @@ export class OpenAIImages implements ImageProvider {
 }
 export class GeminiImages implements ImageProvider {
   readonly name = 'gemini';
+  readonly capabilities: ImageCapabilities = { formats: ['auto'], sizes: ['auto'] };
   constructor(
     private key: string,
-    private model: string,
+    readonly model: string,
     private transport: Fetch = fetch,
   ) {
     if (!key || !/^[-\w.]+$/.test(model)) throw Error('Gemini image settings required');
   }
-  async generate(prompt: string, signal?: AbortSignal) {
+  async generate(prompt: string, signal?: AbortSignal, options?: ImageOptions) {
+    if (
+      options &&
+      (!this.capabilities.formats.includes(options.format) ||
+        !this.capabilities.sizes.includes(options.size))
+    )
+      throw Error('Unsupported image options');
     const r = z
       .object({
         candidates: z

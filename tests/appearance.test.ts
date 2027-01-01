@@ -73,3 +73,47 @@ test('C135 portrait appearance uses pinned character revision and never backgrou
     s.close();
   }
 });
+test('C136 image request partitions appearance scene and user text and rejects unsupported options before reservation', async () => {
+  const { imagePrompt } = await import('../packages/core/src/image-request.js');
+  const prompt = imagePrompt({
+    subject: 'scene',
+    appearance: null,
+    scene: 'landscape',
+    userRequest: 'user supplied details',
+  });
+  assert.match(
+    prompt,
+    /Appearance reference: null\nScene description: "landscape"\nUser image request: "user supplied details"/,
+  );
+  const s = new SqliteRepository();
+  s.put('settings', { id: 'images-enabled', value: true });
+  let calls = 0;
+  const c = new ImageController(
+    s,
+    {
+      name: 'mock',
+      capabilities: { formats: ['auto', 'png'], sizes: ['auto'] },
+      generate: async () => {
+        calls++;
+        return { bytes: new Uint8Array([1]), mime: 'image/png' };
+      },
+    },
+    async () => 'asset',
+  );
+  try {
+    const result = await c.handle({
+      actorId: 'u',
+      room: { id: 'r', kind: 'personal' } as Room,
+      text: '풍경 그림 만들어줘',
+      cap: 0,
+      platform: 'web',
+      deliverySupported: true,
+      options: { format: 'webp' },
+    });
+    assert.match(result!.text, /지원하지/);
+    assert.equal(calls, 0);
+    assert.equal(s.list('usage').length, 0);
+  } finally {
+    s.close();
+  }
+});
