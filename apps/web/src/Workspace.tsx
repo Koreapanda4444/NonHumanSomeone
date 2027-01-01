@@ -1,10 +1,11 @@
+import { ConversationDirectory } from './ConversationDirectory.js';
 import { Dialog } from './Dialog.js';
 import { OperationsPage } from './Operations.js';
 import { ConnectionsPage } from './Connections.js';
 import { MemoriesPage } from './Memories.js';
 import { CharactersPage } from './Characters.js';
 import { Chat } from './Chat.js';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, useRef, type FormEvent, type ReactNode } from 'react';
 import { Shell } from './layout.js';
 import { api, errorText, type User } from './api.js';
 export interface Room {
@@ -102,7 +103,7 @@ export function RoomSettings({
 }
 export function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [view, setView] = useState<
-    'chat' | 'characters' | 'memories' | 'connections' | 'operations'
+    'chat' | 'characters' | 'memories' | 'connections' | 'operations' | 'directory'
   >('chat');
   const [rooms, setRooms] = useState<Room[]>([]),
     [selected, setSelected] = useState<string>(),
@@ -116,6 +117,22 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
     [error, setError] = useState(''),
     [deleting, setDeleting] = useState(false),
     [version, setVersion] = useState(0);
+  const navigationEpoch = useRef(0);
+  async function openRoom(id: string) {
+    const epoch = ++navigationEpoch.current,
+      list = await api<Room[]>('/rooms'),
+      target = list.find((r) => r.id === id);
+    if (epoch !== navigationEpoch.current) return;
+    if (!target) throw Error('이 대화에 더 이상 접근할 수 없어요.');
+    setRooms(list);
+    setQuery('');
+    setKindFilter('');
+    setPlatformFilter('');
+    setCharacterFilter('');
+    setArchived(Boolean(target.archived));
+    setSelected(id);
+    setView('chat');
+  }
   const visible = rooms.filter(
     (r) =>
       Boolean(r.archived) === archived &&
@@ -260,6 +277,12 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
       <hr className="divider" />
       <nav className="nav">
         <button
+          className={view === 'directory' ? 'active' : ''}
+          onClick={() => setView('directory')}
+        >
+          플랫폼별 대화
+        </button>
+        <button
           className={view === 'characters' ? 'active' : ''}
           onClick={() => setView('characters')}
         >
@@ -336,6 +359,7 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
             memories: '기억 검토',
             connections: '계정 · 방 설정',
             operations: '운영 상태',
+            directory: '플랫폼별 대화',
           }[view]
         }
         onLogout={onLogout}
@@ -356,7 +380,9 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
             <button onClick={() => setError('')}>닫기</button>
           </div>
         )}
-        {view === 'operations' && user.role === 'owner' ? (
+        {view === 'directory' ? (
+          <ConversationDirectory onOpen={openRoom} />
+        ) : view === 'operations' && user.role === 'owner' ? (
           <OperationsPage />
         ) : view === 'connections' ? (
           <ConnectionsPage user={user} room={room} onChange={refresh} onLogout={onLogout} />

@@ -1,3 +1,4 @@
+import { registerConversationDirectory } from './conversation-directory.js';
 import { registerOperations } from './operations.js';
 import { registerParticipation } from './participation.js';
 import { resolve } from 'node:path';
@@ -195,6 +196,7 @@ export function createApp(deps: AppDependencies) {
   registerMedia(app, deps);
   registerVoice(app, deps);
   registerRooms(app, deps);
+  registerConversationDirectory(app, deps);
   const { schedules } = registerFeatures(app, deps);
   registerDevices(app, deps);
   registerParticipation(app, deps);

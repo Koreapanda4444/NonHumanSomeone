@@ -9,3 +9,9 @@ For an active account, open **공유 방향과 기억 관리**. The direction is
 The same per-memory controls are available in **기억 검토 → 공유 대상**, where both receiving account and external user IDs identify the destination. The account card also lists current grants and their source conversation/character so you can review the direction before changing it.
 
 Before unlinking, the dialog shows the selected account, active grants and related pending shared answers. Unlink disables that identity and all its grants; withdrawal invalidates derived DM context and pending delivery authorization. Model request deduplication stores hashes, not cached message bodies. An external provider may already have received an authorized request before withdrawal; its late result cannot become a new shared reply. Messages already delivered externally are not recalled.
+
+## Find conversations across platforms
+
+**플랫폼별 대화** groups only conversations you can access by stable character ID. Filter by platform, character, room kind, name and personal archive state, then open the actual room. Each card keeps its platform account, DM/group/thread, saved character revision and memory scope visible. Memory counts are metadata only: facts in the room and explicitly allowed facts from another scope are counted separately under that platform participant's current permission and rating checks. Linking accounts or matching display names does not combine transcripts.
+
+Opening a Discord or Instagram room in Web is a local management view. Existing Web input in that room remains local: it does not send a Discord/Instagram message or extend Instagram's response window. Use the native bot/DM for external conversation. The Web view labels this destination explicitly. Native-platform memory grants and Web management context are separate checks; an external platform's grant count does not automatically grant the same context to a Web-origin management request.

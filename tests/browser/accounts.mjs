@@ -77,6 +77,72 @@ try {
       ),
     ).toBe(true);
   }
+  const nativeRaw = JSON.stringify({
+    object: 'instagram',
+    entry: [
+      {
+        id: 'synthetic-a',
+        messaging: [
+          {
+            sender: { id: 'exact-native-peer' },
+            recipient: { id: 'synthetic-a' },
+            timestamp: Date.now(),
+            message: { mid: 'native-chat', text: '게임 이름을 알려줘' },
+          },
+        ],
+      },
+    ],
+  });
+  expect(
+    (
+      await f.context.request.post(f.base + '/webhooks/instagram', {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Hub-Signature-256':
+            'sha256=' +
+            createHmac('sha256', 'synthetic-browser-secret').update(nativeRaw).digest('hex'),
+        },
+        data: nativeRaw,
+      })
+    ).status(),
+  ).toBe(200);
+  await expect
+    .poll(
+      async () =>
+        (await api('/conversations/directory')).groups
+          .flatMap((g) => g.rooms)
+          .filter((r) => r.platform === 'instagram').length,
+    )
+    .toBe(1);
+  await page.getByRole('button', { name: '플랫폼별 대화', exact: true }).click();
+  await page.getByLabel('찾을 플랫폼').selectOption('instagram');
+  const nativeCard = page.locator('.platform-conversation');
+  await expect(nativeCard).toHaveCount(1);
+  await expect(nativeCard).toContainText('명시적 공유 1건');
+  await expect(nativeCard).toContainText('synthetic-a');
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+      ),
+    ).toBe(true);
+  }
+  await nativeCard.getByRole('button', { name: '이 대화 열기', exact: true }).click();
+  await expect(page.getByRole('note')).toContainText('외부 플랫폼에는 발송되지 않아요');
+  await expect(page.locator('[data-role=user]')).toHaveCount(1);
+  await expect(page.locator('[data-role=user]')).not.toContainText('게임 이름은 별빛숲이야');
+  const nativeDeliveries = (await api('/admin/deliveries')).filter(
+    (d) => d.platform === 'instagram',
+  ).length;
+  await page.getByLabel('메시지', { exact: true }).fill('웹에서만 관리하는 새 입력');
+  await page.getByRole('button', { name: '보내기', exact: true }).click();
+  await expect(page.locator('[data-role=user]')).toHaveCount(2);
+  await expect(page.locator('[data-role=assistant]')).toHaveCount(2);
+  expect((await api('/admin/deliveries')).filter((d) => d.platform === 'instagram').length).toBe(
+    nativeDeliveries,
+  );
+  await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
   await card.getByRole('button', { name: '연결과 공유 해제', exact: true }).click();
   const unlink = page.getByRole('dialog', { name: '연결과 공유 해제 확인', exact: true });
   await expect(unlink).toContainText('공유 권한 1건');
@@ -87,7 +153,7 @@ try {
   expect(links.identities.filter((i) => i.platform === 'web').length).toBe(1);
   if (f.errors.length) throw Error(f.errors.join('\n'));
   console.log(
-    'Browser accounts passed: real local API and Engine, signed synthetic Instagram DM proof, exact identity confirmation, zero default sharing, selected fact grant/revoke and unlink. No live account used.',
+    'Browser accounts passed: real local API and Engine, signed synthetic Instagram DM proof, exact identity confirmation, zero default sharing, selected fact grant/revoke, scoped multi-platform discovery/opening, no external send from Web management, and unlink. No live account used.',
   );
 } finally {
   await f.close();

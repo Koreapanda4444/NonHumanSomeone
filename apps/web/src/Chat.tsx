@@ -420,6 +420,13 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
         directory={directory}
         onJump={(id) => void jump(id)}
       />
+      {room.platform !== 'web' && (
+        <p className="panel" role="note">
+          {room.platform} 대화의 Web 관리 화면이에요. 여기서 입력한 메시지와 답변은 로컬 이력에
+          저장되고 외부 플랫폼에는 발송되지 않아요. 외부 플랫폼의 새 대화는 해당 앱의 봇·DM에서
+          시작해 주세요.
+        </p>
+      )}
       <div className="chat-meta">
         <span className="connection">
           <i />
