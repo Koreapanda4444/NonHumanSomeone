@@ -45,7 +45,9 @@ const reasons: Record<string, string> = {
 export function Chat({ room, user, onChange }: { room: Room; user: User; onChange: () => void }) {
   const timezone = useTimezone();
   const [directory, setDirectory] = useState<{ id: string; name: string }[]>([]);
-  const [files, setFiles] = useState<{ id: string; mime: string; name: string }[]>([]),
+  const [files, setFiles] = useState<{ id: string; mime: string; name: string; size?: number }[]>(
+      [],
+    ),
     [uploading, setUploading] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]),
     [text, setText] = useState(''),
@@ -167,11 +169,24 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
       setError('파일은 한 번에 최대 5개까지 첨부할 수 있어요.');
       return;
     }
+    if (
+      files.filter((f) => f.mime.startsWith('image/')).length +
+        Array.from(selected).filter((f) => f.type.startsWith('image/')).length >
+        4 ||
+      files.reduce((n, f) => n + (f.size ?? 0), 0) +
+        Array.from(selected).reduce((n, f) => n + f.size, 0) >
+        20 * 1024 * 1024
+    ) {
+      setError('이미지 최대 4장, 전체 파일 20 MiB까지 첨부할 수 있어요.');
+      return;
+    }
+    const destination = room.id;
     setUploading(true);
     try {
       for (const file of Array.from(selected)) {
-        const result = await uploadFile(room.id, file);
-        setFiles((current) => [...current, result]);
+        const result = await uploadFile(destination, file);
+        if (activeRoom.current !== destination) return;
+        setFiles((current) => [...current, { ...result, size: file.size }]);
       }
     } catch (e) {
       setError(errorText(e));
@@ -364,9 +379,37 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
               }}
             />
           </label>
-          {files.map((file) => (
+          {files.map((file, index) => (
             <span className="tag" key={file.id}>
-              {file.name}
+              {index + 1}. {file.name}
+              <button
+                type="button"
+                aria-label={`${file.name} 앞으로`}
+                disabled={index === 0}
+                onClick={() =>
+                  setFiles((current) => {
+                    const next = [...current];
+                    [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
+                    return next;
+                  })
+                }
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                aria-label={`${file.name} 뒤로`}
+                disabled={index === files.length - 1}
+                onClick={() =>
+                  setFiles((current) => {
+                    const next = [...current];
+                    [next[index], next[index + 1]] = [next[index + 1]!, next[index]!];
+                    return next;
+                  })
+                }
+              >
+                ↓
+              </button>
               <button type="button" onClick={() => setFiles(files.filter((f) => f.id !== file.id))}>
                 ×
               </button>

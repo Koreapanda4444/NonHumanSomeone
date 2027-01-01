@@ -113,6 +113,7 @@ export class Engine {
         event: IncomingEvent,
         actorId: string,
         room: Room,
+        signal?: AbortSignal,
       ) => Promise<{ text: string; media: { mime: string; data: string }[]; blocked?: string }>;
     } = {},
   ) {
@@ -859,7 +860,7 @@ export class Engine {
           const files =
             decision.action === 'react'
               ? undefined
-              : await this.options.prepare?.(e, actorFor(this.store, e), room);
+              : await this.options.prepare?.(e, actorFor(this.store, e), room, abort.signal);
           abort.signal.throwIfAborted();
           if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
           const confirmation = imageFollowup

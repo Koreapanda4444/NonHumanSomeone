@@ -19,7 +19,10 @@ export const incomingSchema = z
     regeneratedFrom: z.string().optional(),
     kind: z.enum(['message', 'command', 'reaction', 'audio', 'system']).default('message'),
     text: z.string().max(20000).default(''),
-    attachments: z.array(z.object({ id: z.string(), mime: z.string() })).default([]),
+    attachments: z
+      .array(z.object({ id: z.string(), mime: z.string() }))
+      .max(5)
+      .default([]),
     replyToBot: z.boolean().default(false),
     otherTarget: z.boolean().default(false),
     direct: z.boolean().default(true),
