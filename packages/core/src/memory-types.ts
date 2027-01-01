@@ -25,3 +25,28 @@ export function memoryType(value: {
           : 'fact')
   );
 }
+export function memoryEvidence(
+  value: {
+    sourceIds: string[];
+    importance?: number;
+    confidence?: number;
+    confidenceReason?: string;
+    confirmedAt?: number;
+    createdAt: number;
+    status: string;
+    kind: string;
+  },
+  now: number,
+) {
+  return {
+    sourceCount: value.sourceIds.length,
+    importance: value.importance ?? 50,
+    sourceConfidence: value.confidence ?? (value.status === 'approved' ? 75 : 40),
+    confidenceReason:
+      value.confidenceReason ??
+      (value.status === 'approved' ? 'confirmed_legacy_source' : 'unreviewed_candidate'),
+    confirmedAt: value.confirmedAt ?? null,
+    ageMs: Math.max(0, now - value.createdAt),
+    inference: value.kind === 'inference',
+  };
+}

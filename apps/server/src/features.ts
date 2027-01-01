@@ -1,4 +1,8 @@
-import { memoryTypeSchema, memoryType } from '../../../packages/core/src/memory-types.js';
+import {
+  memoryTypeSchema,
+  memoryType,
+  memoryEvidence,
+} from '../../../packages/core/src/memory-types.js';
 import {
   compositionSchema,
   compositionSettings,
@@ -252,7 +256,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
             m.status !== 'deleted' &&
             m.status !== 'superseded',
         )
-        .map((m) => ({ ...m, memoryType: memoryType(m) })),
+        .map((m) => ({ ...m, memoryType: memoryType(m), evidence: memoryEvidence(m, ctx.now) })),
     );
   });
   app.get('/api/v1/memories/:id/sources', (req, res) => {
@@ -306,6 +310,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       .object({
         roomId: z.string(),
         approve: z.boolean().optional(),
+        importance: z.number().int().min(0).max(100).optional(),
         text: z.string().optional(),
         pinned: z.boolean().optional(),
         expiresAt: z.number().finite().optional(),
@@ -317,9 +322,10 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     let m = memories.owned(req.user!.id, param(req, 'id'));
     if (m.scopeId !== scopeFor(ctx.room)) throw new ApiError(403, 'Memory scope mismatch');
     if (input.text !== undefined) m = memories.correct(ctx, m.id, input.text);
-    if (input.approve) m = memories.approve(req.user!.id, m.id);
+    if (input.approve) m = memories.approve(req.user!.id, m.id, ctx.now);
     m = {
       ...m,
+      ...(input.importance !== undefined ? { importance: input.importance } : {}),
       ...(input.pinned !== undefined
         ? {
             pinned: input.pinned,

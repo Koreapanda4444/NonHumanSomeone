@@ -7,6 +7,10 @@ import type { Turn } from './engine.js';
 import { canRead, scopeFor, type ReadContext, type ScopedRecord } from './scopes.js';
 import { classify, permitted } from './policy.js';
 export interface Memory extends ScopedRecord {
+  importance?: number;
+  confidence?: number;
+  confidenceReason?: string;
+  confirmedAt?: number;
   memoryType?: MemoryType;
   extraction?: 'explicit' | 'candidate';
   text: string;
@@ -64,6 +68,10 @@ export class MemoryService {
       rating: classify(text) as 0 | 12 | 15 | 17,
       expiresAt,
       memoryType: memoryTypeValue,
+      importance: 50,
+      confidence: explicit ? 90 : 40,
+      confidenceReason: explicit ? 'explicit_own_statement' : 'unreviewed_candidate',
+      ...(explicit ? { confirmedAt: context.now } : {}),
       extraction: explicit ? 'explicit' : 'candidate',
       status: explicit ? 'approved' : 'candidate',
       text,
@@ -206,6 +214,9 @@ export class MemoryService {
       status: 'approved',
       sourceIds: ['correction:' + randomUUID()],
       kind: 'fact',
+      confidence: 100,
+      confidenceReason: 'user_correction',
+      confirmedAt: context.now,
     };
     this.store.transaction(() => {
       this.invalidate(context.room.id, old.sourceIds, id, context.now);
@@ -245,10 +256,16 @@ export class MemoryService {
       });
     });
   }
-  approve(actorId: string, id: string) {
+  approve(actorId: string, id: string, now?: number) {
     const m = this.owned(actorId, id);
     if (m.status !== 'candidate') throw Error('Memory is not a candidate');
-    const updated = { ...m, status: 'approved' };
+    const updated = {
+      ...m,
+      status: 'approved',
+      confidence: 95,
+      confidenceReason: 'user_confirmed',
+      confirmedAt: now ?? m.createdAt,
+    };
     this.store.put('memories', updated);
     return updated;
   }
