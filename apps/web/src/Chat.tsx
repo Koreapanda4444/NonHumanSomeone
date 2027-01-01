@@ -1,3 +1,5 @@
+import { ImageProposal } from './ImageProposal.js';
+import { Attachment } from './Attachment.js';
 import { AnswerVersions } from './AnswerVersions.js';
 import { Dialog } from './Dialog.js';
 import { MessageSearch } from './MessageSearch.js';
@@ -11,6 +13,7 @@ export interface Turn {
   id: string;
   roomId: string;
   senderId: string;
+  requestOwnerId?: string;
   role: 'user' | 'assistant';
   text: string;
   pieces?: string[];
@@ -39,8 +42,14 @@ export interface Turn {
     rootRequestId: string;
     parentTurnId?: string;
   };
-  confirmation?: { kind: 'image'; text: string };
-  attachments?: { id: string; mime: string; name: string }[];
+  confirmation?: {
+    kind: 'image';
+    text: string;
+    state?: 'pending' | 'consumed' | 'cancelled' | 'expired';
+    expiresAt?: number;
+    requestId?: string;
+  };
+  attachments?: { id: string; mime: string; name: string; expiresAt?: number }[];
 }
 const statusText: Record<string, string> = {
   queued: '대기 중',
@@ -68,7 +77,9 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
   const [files, setFiles] = useState<{ id: string; mime: string; name: string; size?: number }[]>(
       [],
     ),
-    [uploading, setUploading] = useState(false);
+    [uploading, setUploading] = useState(false),
+    [retryFiles, setRetryFiles] = useState<File[]>([]),
+    [confirming, setConfirming] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]),
     [text, setText] = useState(''),
     [reply, setReply] = useState<Turn>(),
@@ -97,6 +108,8 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
     oldest = useRef<number | undefined>(undefined),
     sticky = useRef(true),
     prependHeight = useRef<number | undefined>(undefined),
+    uploadAbort = useRef<AbortController | undefined>(undefined),
+    confirmationIds = useRef(new Map<string, string>()),
     latest = useRef(''),
     pendingJump = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -151,6 +164,8 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
       if (activeRoom.current === id) setConnection('재연결 중 · 전송한 내용은 이력에서 복원돼요');
     };
     return () => {
+      activeRoom.current = '';
+      uploadAbort.current?.abort();
       abort.abort();
       events.close();
     };
@@ -292,53 +307,95 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
       setMutating(false);
     }
   }
-  async function confirmImage(turn: Turn) {
+  async function confirmImage(turn: Turn, cancel = false) {
+    if (confirming.includes(turn.id)) return;
+    const destination = room.id;
+    setConfirming((current) => [...current, turn.id]);
+    const requestId = confirmationIds.current.get(turn.id) ?? crypto.randomUUID();
+    confirmationIds.current.set(turn.id, requestId);
     try {
-      await api(`/rooms/${room.id}/messages`, 'POST', {
-        clientRequestId: crypto.randomUUID(),
-        text: turn.confirmation!.text,
-        confirmedImage: true,
-      });
-      loadRef.current();
+      if (cancel)
+        await api(`/turns/${encodeURIComponent(turn.id)}/image-confirmation`, 'POST', {
+          decision: 'cancel',
+        });
+      else
+        await api(`/rooms/${destination}/messages`, 'POST', {
+          clientRequestId: requestId,
+          text: turn.confirmation!.text,
+          confirmedImage: true,
+        });
+      if (activeRoom.current === destination) loadRef.current();
     } catch (e) {
-      setError(errorText(e));
+      if (activeRoom.current === destination) setError(errorText(e));
+    } finally {
+      if (activeRoom.current === destination)
+        setConfirming((current) => current.filter((id) => id !== turn.id));
     }
   }
-  async function upload(selected: FileList | null) {
-    if (!selected) return;
-    if (files.length + selected.length > 5) {
-      setError('파일은 한 번에 최대 5개까지 첨부할 수 있어요.');
+  async function upload(selected: FileList | File[] | null) {
+    if (!selected || uploading) return;
+    const batch = Array.from(selected),
+      allowed = new Set(['image/png', 'image/jpeg', 'image/webp', 'text/plain', 'application/pdf']);
+    if (
+      batch.some(
+        (file) => !allowed.has(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024,
+      )
+    ) {
+      setError(
+        'PNG·JPEG·WebP·TXT·PDF 파일만 가능하며 각 파일은 1바이트 이상 10 MiB 이하여야 해요.',
+      );
       return;
     }
     if (
+      files.length + batch.length > 5 ||
       files.filter((f) => f.mime.startsWith('image/')).length +
-        Array.from(selected).filter((f) => f.type.startsWith('image/')).length >
+        batch.filter((f) => f.type.startsWith('image/')).length >
         4 ||
-      files.reduce((n, f) => n + (f.size ?? 0), 0) +
-        Array.from(selected).reduce((n, f) => n + f.size, 0) >
+      files.reduce((sum, f) => sum + (f.size ?? 0), 0) + batch.reduce((sum, f) => sum + f.size, 0) >
         20 * 1024 * 1024
     ) {
-      setError('이미지 최대 4장, 전체 파일 20 MiB까지 첨부할 수 있어요.');
+      setError('최대 파일 5개·이미지 4장·전체 20 MiB까지 첨부할 수 있어요.');
       return;
     }
-    const destination = room.id;
+    const destination = room.id,
+      abort = new AbortController(),
+      uploaded: (typeof files)[number][] = [];
+    uploadAbort.current = abort;
     setUploading(true);
+    setRetryFiles([]);
+    setError('');
     try {
-      for (const file of Array.from(selected)) {
-        const result = await uploadFile(destination, file);
-        if (activeRoom.current !== destination) return;
-        setFiles((current) => [...current, { ...result, size: file.size }]);
+      for (const file of batch) {
+        const result = await uploadFile(destination, file, abort.signal);
+        uploaded.push({ ...result, size: file.size });
+        abort.signal.throwIfAborted();
+        if (activeRoom.current !== destination) throw Error('Room changed');
       }
+      setFiles((current) => [...current, ...uploaded]);
     } catch (e) {
-      setError(errorText(e));
+      for (const file of uploaded) void api('/media/' + file.id, 'DELETE').catch(() => {});
+      if (activeRoom.current === destination && !abort.signal.aborted) {
+        setRetryFiles(batch);
+        setError(errorText(e));
+      }
     } finally {
-      setUploading(false);
+      if (activeRoom.current === destination) setUploading(false);
+      if (uploadAbort.current === abort) uploadAbort.current = undefined;
     }
   }
-  const source = (turn: Turn) => turns.find((t) => t.id === turn.sourceEventId + ':user');
+  const source = (turn: Turn) =>
+    turns.find((t) => t.id === turn.sourceEventId + ':user') ??
+    (turn.requestOwnerId
+      ? { senderId: turn.requestOwnerId, actorId: turn.requestOwnerId }
+      : undefined);
   return (
     <section className="chat" aria-label="채팅">
-      <MediaGallery key={room.id} room={room} />
+      <MediaGallery
+        key={room.id}
+        room={room}
+        revision={historyRevision}
+        onJump={(id) => void jump(id)}
+      />
       <MessageSearch
         key={'search-' + room.id}
         roomId={room.id}
@@ -492,16 +549,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                     <MessageBody text={piece} />
                   </div>
                 ))}
-              {t.attachments?.map((file) => (
-                <div className="attachment" key={file.id}>
-                  {file.mime.startsWith('image/') && (
-                    <img src={'/api/v1/media/' + file.id} alt={file.name} />
-                  )}
-                  <a href={'/api/v1/media/' + file.id} target="_blank" rel="noreferrer">
-                    {file.name}
-                  </a>
-                </div>
-              ))}
+              <div className="attachment-group" aria-label="첨부파일 묶음">
+                {t.attachments?.map((file) => (
+                  <Attachment key={file.id} file={file} />
+                ))}
+              </div>
               {t.streamReception && (
                 <small role="status" className="muted">
                   실제 공급자 스트림 {t.streamReception.chunks}조각 ·{' '}
@@ -538,7 +590,14 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                 </p>
               )}
               {t.confirmation && (
-                <button onClick={() => void confirmImage(t)}>확인 · 이미지 생성</button>
+                <ImageProposal
+                  state={t.confirmation.state}
+                  expiresAt={t.confirmation.expiresAt ?? t.at + 120000}
+                  own={(source(t)?.actorId ?? source(t)?.senderId) === user.id}
+                  busy={confirming.includes(t.id)}
+                  onConfirm={() => void confirmImage(t)}
+                  onCancel={() => void confirmImage(t, true)}
+                />
               )}
               {t.role === 'assistant' && t.status !== 'sent' && (
                 <p className={t.status === 'failed' ? 'error' : 'muted'} role="status">
@@ -579,7 +638,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                       else void voice.play(t.id);
                     }}
                   >
-                    {voice.playing === t.id ? '재생 중지' : 'AI 음성으로 듣기'}
+                    {voice.playing === t.id
+                      ? voice.playbackState === 'loading'
+                        ? '음성 준비 취소'
+                        : '재생 중지'
+                      : 'AI 음성으로 듣기'}
                   </button>
                 )}
                 {t.role === 'assistant' && source(t)?.senderId === user.id && (
@@ -657,8 +720,19 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
               }}
             />
           </label>
+          {uploading && (
+            <button type="button" onClick={() => uploadAbort.current?.abort()}>
+              업로드 취소
+            </button>
+          )}
+          {retryFiles.length > 0 && (
+            <button type="button" disabled={uploading} onClick={() => void upload(retryFiles)}>
+              첨부 업로드 다시 시도
+            </button>
+          )}
           {files.map((file, index) => (
-            <span className="tag" key={file.id}>
+            <div className="tag" key={file.id}>
+              <Attachment file={file} compact />
               {index + 1}. {file.name}
               <button
                 type="button"
@@ -688,10 +762,17 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
               >
                 ↓
               </button>
-              <button type="button" onClick={() => setFiles(files.filter((f) => f.id !== file.id))}>
+              <button
+                type="button"
+                aria-label={`${file.name} 첨부 제거`}
+                onClick={() => {
+                  setFiles((current) => current.filter((f) => f.id !== file.id));
+                  void api('/media/' + file.id, 'DELETE').catch((e) => setError(errorText(e)));
+                }}
+              >
                 ×
               </button>
-            </span>
+            </div>
           ))}
         </div>
         <div className="composer-row">

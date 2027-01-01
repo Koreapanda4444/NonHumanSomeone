@@ -1,3 +1,4 @@
+import { Attachment } from './Attachment.js';
 import { useEffect, useState } from 'react';
 import { api, errorText } from './api.js';
 import { useTimezone } from './Timezone.js';
@@ -11,7 +12,15 @@ interface Asset {
   sourceTurnId?: string;
   canDelete: boolean;
 }
-export function MediaGallery({ room }: { room: Room }) {
+export function MediaGallery({
+  room,
+  revision,
+  onJump,
+}: {
+  room: Room;
+  revision: number;
+  onJump: (id: string) => void;
+}) {
   const [page, setPage] = useState(1),
     [result, setResult] = useState<{ total: number; items: Asset[] }>(),
     [error, setError] = useState('');
@@ -37,7 +46,7 @@ export function MediaGallery({ room }: { room: Room }) {
         if (!abort.signal.aborted) setError(errorText(e));
       });
     return () => abort.abort();
-  }, [room.id, page]);
+  }, [room.id, page, revision]);
   if (room.kind === 'temporary') return null;
   return (
     <details className="image-history">
@@ -46,22 +55,12 @@ export function MediaGallery({ room }: { room: Room }) {
       <div className="media-grid">
         {result?.items.map((a) => (
           <article className="card" key={a.id}>
-            <a href={'/api/v1/media/' + a.id} target="_blank" rel="noreferrer">
-              <img loading="lazy" src={'/api/v1/media/' + a.id} alt={a.name} />
-            </a>
+            <Attachment file={a} />
             <p>
               {a.name} · 만료 {new Date(a.expiresAt).toLocaleString('ko-KR', { timeZone: zone })}
             </p>
             {a.sourceTurnId && (
-              <button
-                onClick={() =>
-                  document
-                    .getElementById('turn-' + a.sourceTurnId)
-                    ?.scrollIntoView({ block: 'center' })
-                }
-              >
-                원 요청으로 이동
-              </button>
+              <button onClick={() => onJump(a.sourceTurnId!)}>원 요청으로 이동</button>
             )}
             {a.canDelete && (
               <>

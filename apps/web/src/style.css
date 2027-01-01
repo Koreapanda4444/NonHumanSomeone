@@ -1246,3 +1246,57 @@ a {
   max-height: 240px;
   overflow: auto;
 }
+.attachment-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.attachment-group:empty {
+  display: none;
+}
+.attachment {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.image-preview-button {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.image-preview-button img {
+  display: block;
+  max-height: 260px;
+  max-width: min(100%, 320px);
+  object-fit: contain;
+}
+.draft-attachment img {
+  width: 72px;
+  height: 60px;
+  object-fit: cover;
+}
+.draft-attachment {
+  display: inline-block;
+  max-width: 160px;
+}
+.composer .toolbar:has(.draft-attachment) {
+  max-height: 150px;
+  overflow: auto;
+}
+.full-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 60dvh;
+  object-fit: contain;
+}
+.text-preview {
+  max-height: 55dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.unavailable {
+  border: 1px dashed var(--line);
+  padding: 8px;
+}

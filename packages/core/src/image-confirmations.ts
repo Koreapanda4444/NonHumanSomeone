@@ -17,6 +17,27 @@ interface Followup {
 /** Uses delivered proposals already in the scoped conversation, without a second copy of private text. */
 export class ImageConfirmations {
   constructor(private store: Repository) {}
+  cancel(actorId: string, room: Room, id: string, now: number) {
+    const turn = this.store.get<Turn>('turns', id),
+      source = turn ? this.store.get<Turn>('turns', turn.sourceEventId + ':user') : undefined;
+    if (
+      !turn ||
+      turn.roomId !== room.id ||
+      turn.deleted ||
+      turn.expiresAt <= now ||
+      !turn.confirmation ||
+      !source ||
+      (source.actorId ?? source.senderId) !== actorId
+    )
+      throw Error('Image proposal unavailable');
+    if (turn.confirmation.state && turn.confirmation.state !== 'pending')
+      return { state: turn.confirmation.state };
+    this.store.put('turns', {
+      ...turn,
+      confirmation: { ...turn.confirmation, state: 'cancelled' },
+    });
+    return { state: 'cancelled' };
+  }
   inspect(event: IncomingEvent, room: Room, now: number): Followup | undefined {
     if (event.otherTarget || event.bot) return;
     const yes = /^(?:응|ㅇㅇ|네|예|좋아|그래|만들어줘|yes|ok)[.!\s]*$/iu.test(event.text);

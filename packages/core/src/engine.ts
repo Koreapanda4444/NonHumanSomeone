@@ -431,6 +431,21 @@ export class Engine {
     if (turn && turn.status !== 'sent')
       this.store.put('turns', { ...turn, status: 'cancelled', text: '', pieces: undefined });
   }
+  cancelImageConfirmation(id: string, actorId: string) {
+    const turn = this.findTurn(id);
+    if (!turn) throw Error('Image proposal unavailable');
+    const worker = this.temporary.get(turn.roomId) ?? this,
+      room = worker.store.get<Room>('rooms', turn.roomId);
+    if (!room || !isMember(worker.store, room.id, actorId)) throw Error('Room not found');
+    const result = new ImageConfirmations(worker.store).cancel(actorId, room, id, this.clock.now());
+    this.emit({
+      roomId: room.id,
+      turnId: id,
+      status: 'image_confirmation_cancelled',
+      at: this.clock.now(),
+    });
+    return result;
+  }
   answerVersions(id: string, actorId: string, cap: number, select = false) {
     const turn = this.findTurn(id);
     if (!turn) throw Error('Answer not found');

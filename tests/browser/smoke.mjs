@@ -118,11 +118,37 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '새 대화' })).toHaveCount(0);
   await page.locator('input[type=file]').setInputFiles({
+    name: 'invalid.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('unsupported'),
+  });
+  await expect(page.getByRole('alert')).toContainText('PNG');
+  await expect(page.locator('.composer .tag')).toHaveCount(0);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'pixel.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z2SIAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  });
+  await page.getByRole('button', { name: 'pixel.png 미리보기', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'pixel.png 미리보기' })).toBeVisible();
+  await page.getByRole('button', { name: '미리보기 닫기', exact: true }).click();
+  await page.getByRole('button', { name: 'pixel.png 첨부 제거', exact: true }).click();
+  await expect(page.locator('.composer .tag')).toHaveCount(0);
+  await page.locator('input[type=file]').setInputFiles({
     name: 'sample.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('synthetic attachment text'),
   });
   await expect(page.locator('.composer .tag').filter({ hasText: 'sample.txt' })).toBeVisible();
+  await page.getByRole('button', { name: '텍스트 미리보기', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'sample.txt 미리보기' })).toContainText(
+    'synthetic attachment text',
+  );
+  await page.getByRole('button', { name: '미리보기 닫기', exact: true }).click();
+
   await page.getByLabel('메시지', { exact: true }).fill('한글 조합 🐼');
   await page
     .getByLabel('메시지', { exact: true })

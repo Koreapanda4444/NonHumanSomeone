@@ -7,66 +7,88 @@ export function useVoice(
 ) {
   const [capabilities, setCapabilities] = useState({ input: false, output: false }),
     [state, setState] = useState<'idle' | 'permission' | 'recording' | 'transcribing'>('idle'),
-    [playing, setPlaying] = useState<string>();
+    [playing, setPlaying] = useState<string>(),
+    [playbackState, setPlaybackState] = useState<'idle' | 'loading' | 'playing'>('idle');
   const recorder = useRef<MediaRecorder | undefined>(undefined),
     stream = useRef<MediaStream | undefined>(undefined),
-    cancelled = useRef(false),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
-    request = useRef<AbortController | undefined>(undefined),
+    captureRequest = useRef<AbortController | undefined>(undefined),
+    playbackRequest = useRef<AbortController | undefined>(undefined),
+    captureEpoch = useRef(0),
+    playbackEpoch = useRef(0),
     audio = useRef<HTMLAudioElement | undefined>(undefined),
     url = useRef<string | undefined>(undefined),
     transcript = useRef(onTranscript),
     error = useRef(onError);
   transcript.current = onTranscript;
   error.current = onError;
-  const stopPlayback = () => {
-    request.current?.abort();
-    audio.current?.pause();
+  function releasePlayback() {
+    const previous = audio.current;
+    audio.current = undefined;
+    if (previous) {
+      previous.onended = null;
+      previous.onerror = null;
+      previous.pause();
+      previous.removeAttribute('src');
+      previous.load();
+    }
     if (url.current) URL.revokeObjectURL(url.current);
     url.current = undefined;
+  }
+  function stopPlayback() {
+    playbackEpoch.current++;
+    playbackRequest.current?.abort();
+    playbackRequest.current = undefined;
+    releasePlayback();
     setPlaying(undefined);
-  };
-  const cancel = () => {
-    cancelled.current = true;
-    request.current?.abort();
+    setPlaybackState('idle');
+  }
+  function cancel() {
+    captureEpoch.current++;
+    captureRequest.current?.abort();
+    captureRequest.current = undefined;
     clearTimeout(timer.current);
     if (recorder.current?.state === 'recording') recorder.current.stop();
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = undefined;
     setState('idle');
-  };
+  }
   useEffect(() => {
-    void api<{ input: boolean; output: boolean }>('/voice/status')
+    const abort = new AbortController();
+    void api<{ input: boolean; output: boolean }>('/voice/status', 'GET', undefined, abort.signal)
       .then(setCapabilities)
       .catch(() => {});
     return () => {
+      abort.abort();
       cancel();
       stopPlayback();
     };
   }, [roomId]);
   async function start() {
-    cancelled.current = false;
+    cancel();
+    const epoch = ++captureEpoch.current;
     setState('permission');
+    let input: MediaStream | undefined;
     try {
-      const input = await navigator.mediaDevices.getUserMedia({
-        audio: { noiseSuppression: true },
-      });
-      if (cancelled.current) {
+      input = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true } });
+      if (epoch !== captureEpoch.current) {
         input.getTracks().forEach((t) => t.stop());
         return;
       }
       stream.current = input;
-      const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg';
+      const mime = ['audio/webm', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m));
+      if (!mime)
+        throw Error('이 브라우저의 녹음 형식을 지원하지 않아요. 텍스트 입력을 이용해 주세요.');
       const r = new MediaRecorder(input, { mimeType: mime, audioBitsPerSecond: 64000 }),
         chunks: Blob[] = [];
       recorder.current = r;
       r.ondataavailable = (e) => {
-        if (e.data.size && !cancelled.current) chunks.push(e.data);
+        if (e.data.size && epoch === captureEpoch.current) chunks.push(e.data);
       };
       r.onstop = async () => {
-        clearTimeout(timer.current);
-        input.getTracks().forEach((t) => t.stop());
-        if (cancelled.current) {
+        if (recorder.current === r) clearTimeout(timer.current);
+        input!.getTracks().forEach((t) => t.stop());
+        if (epoch !== captureEpoch.current) {
           chunks.length = 0;
           return;
         }
@@ -74,22 +96,23 @@ export function useVoice(
         const body = new Blob(chunks, { type: mime });
         chunks.length = 0;
         const abort = new AbortController();
-        request.current = abort;
+        captureRequest.current = abort;
         try {
           const response = await fetch(`/api/v1/rooms/${roomId}/transcribe`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': mime, 'X-NHS-Request': '1' },
-            body,
-            signal: abort.signal,
-          });
-          const result = await response.json();
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': mime, 'X-NHS-Request': '1' },
+              body,
+              signal: abort.signal,
+            }),
+            result = await response.json();
           if (!response.ok) throw Error(result.error ?? '음성을 인식하지 못했어요.');
-          if (!cancelled.current) transcript.current(result.text);
+          if (!abort.signal.aborted && epoch === captureEpoch.current)
+            transcript.current(result.text);
         } catch (e) {
-          if (!abort.signal.aborted) error.current(errorText(e));
+          if (!abort.signal.aborted && epoch === captureEpoch.current) error.current(errorText(e));
         } finally {
-          if (!cancelled.current) setState('idle');
+          if (epoch === captureEpoch.current) setState('idle');
         }
       };
       r.start();
@@ -98,15 +121,20 @@ export function useVoice(
         if (r.state === 'recording') r.stop();
       }, 60000);
     } catch (e) {
-      setState('idle');
-      error.current(errorText(e));
+      input?.getTracks().forEach((t) => t.stop());
+      if (epoch === captureEpoch.current) {
+        setState('idle');
+        error.current(errorText(e));
+      }
     }
   }
   async function play(turnId: string) {
     stopPlayback();
-    const abort = new AbortController();
-    request.current = abort;
+    const epoch = playbackEpoch.current,
+      abort = new AbortController();
+    playbackRequest.current = abort;
     setPlaying(turnId);
+    setPlaybackState('loading');
     try {
       const response = await fetch(`/api/v1/turns/${encodeURIComponent(turnId)}/speech`, {
         method: 'POST',
@@ -115,20 +143,40 @@ export function useVoice(
         body: '{}',
         signal: abort.signal,
       });
-      if (!response.ok) throw Error('음성 재생을 시작하지 못했어요.');
-      url.current = URL.createObjectURL(await response.blob());
-      audio.current = new Audio(url.current);
-      audio.current.onended = stopPlayback;
-      await audio.current.play();
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw Error(
+          result.error ?? '음성을 재생할 수 없어요. 만료·권한·음성 설정을 확인해 주세요.',
+        );
+      }
+      const bytes = await response.blob();
+      if (abort.signal.aborted || epoch !== playbackEpoch.current) return;
+      url.current = URL.createObjectURL(bytes);
+      const player = new Audio(url.current);
+      audio.current = player;
+      player.onended = () => {
+        if (epoch === playbackEpoch.current) stopPlayback();
+      };
+      player.onerror = () => {
+        if (epoch === playbackEpoch.current) {
+          error.current('이 브라우저에서 음성을 재생하지 못했어요.');
+          stopPlayback();
+        }
+      };
+      await player.play();
+      if (epoch === playbackEpoch.current) setPlaybackState('playing');
     } catch (e) {
-      if (!abort.signal.aborted) error.current(errorText(e));
-      setPlaying(undefined);
+      if (!abort.signal.aborted && epoch === playbackEpoch.current) {
+        error.current(errorText(e));
+        stopPlayback();
+      }
     }
   }
   return {
     capabilities,
     state,
     playing,
+    playbackState,
     start,
     stop: () => {
       if (recorder.current?.state === 'recording') recorder.current.stop();

@@ -146,6 +146,11 @@ export function registerRooms(app: Express, deps: AppDependencies) {
     res.json(
       historyPage(readable, req.query, now(), 17).map((t) => ({
         ...t,
+        requestOwnerId:
+          t.role === 'assistant'
+            ? (engine.findTurn(t.sourceEventId + ':user')?.actorId ??
+              engine.findTurn(t.sourceEventId + ':user')?.senderId)
+            : undefined,
         quote: t.replyTo ? quotes.get(t.replyTo)?.text.slice(0, 160) : undefined,
         pieces:
           t.status === 'sent' || t.imported ? t.pieces : t.pieces?.slice(0, t.deliveredPieces ?? 0),
@@ -242,6 +247,15 @@ export function registerRooms(app: Express, deps: AppDependencies) {
         engine.answerVersions(turn.id, req.user!.id, messageCap(req, room), method === 'post'),
       );
     });
+  app.post('/api/v1/turns/:id/image-confirmation', (req, res) => {
+    z.object({ decision: z.literal('cancel') })
+      .strict()
+      .parse(req.body);
+    const turn = engine.findTurn(param(req, 'id'));
+    if (!turn) throw new ApiError(404, 'Image proposal unavailable');
+    roomAccess(deps, req, turn.roomId);
+    res.json(engine.cancelImageConfirmation(turn.id, req.user!.id));
+  });
   app.post('/api/v1/turns/:id/cancel', (req, res) => {
     const id = param(req, 'id');
     const t = engine.findTurn(id);

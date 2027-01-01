@@ -31,7 +31,15 @@ export function registerMedia(app: Express, deps: AppDependencies) {
       const roomId = req.get('X-Room-ID') ?? '',
         mime = (req.get('Content-Type') ?? '').split(';')[0]!,
         name = decodeURIComponent(req.get('X-File-Name') ?? 'file');
+      let disconnected = false;
+      res.on('close', () => {
+        if (!res.writableEnded) disconnected = true;
+      });
       const media = await deps.media.create(req.user!.id, roomId, req.body, mime, name);
+      if (disconnected || deps.signal?.aborted) {
+        await deps.media.delete(req.user!.id, media.id);
+        return;
+      }
       res.status(201).json(deps.media.publicMetadata(media));
     }),
   );

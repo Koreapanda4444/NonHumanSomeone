@@ -22,7 +22,7 @@ export interface User {
 }
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : '문제가 생겼어요. 다시 시도해 주세요.';
-export async function uploadFile(roomId: string, file: File) {
+export async function uploadFile(roomId: string, file: File, signal?: AbortSignal) {
   const response = await fetch('/api/v1/media', {
     method: 'POST',
     credentials: 'same-origin',
@@ -33,6 +33,7 @@ export async function uploadFile(roomId: string, file: File) {
       'X-File-Name': encodeURIComponent(file.name),
     },
     body: file,
+    signal,
   });
   const result = await response.json();
   if (!response.ok) throw Error(result.error ?? '파일을 업로드하지 못했어요.');
