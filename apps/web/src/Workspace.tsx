@@ -160,7 +160,9 @@ export function Workspace({ user, onLogout }: { user: User; onLogout: () => void
         name: String(data.get('name')),
         kind: String(data.get('kind')),
       });
+      setRooms((current) => [...current.filter((item) => item.id !== room.id), room]);
       setCreating(false);
+      setView('chat');
       setSelected(room.id);
       refresh();
     } catch (e) {

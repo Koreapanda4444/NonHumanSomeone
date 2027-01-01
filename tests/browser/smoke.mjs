@@ -69,6 +69,15 @@ try {
   const dialog = page.getByRole('dialog', { name: '새 대화' });
   await dialog.getByLabel('대화 이름').fill('브라우저 검증');
   await dialog.getByRole('button', { name: '만들기', exact: true }).click();
+  await page.getByRole('button', { name: '＋ 새 대화', exact: true }).click();
+  await dialog.getByLabel('대화 이름').fill('생성 직후 선택 검증');
+  await dialog.getByRole('button', { name: '만들기', exact: true }).click();
+  await expect(page.locator('.room-list button.active')).toContainText('생성 직후 선택 검증');
+  await page.getByLabel('메시지', { exact: true }).fill('새 방에만 저장하는 합성 입력');
+  await page.getByRole('button', { name: '보내기', exact: true }).click();
+  await expect(page.locator('[data-role=user]')).toContainText('새 방에만 저장하는 합성 입력');
+  await page.locator('.room-list button').filter({ hasText: '브라우저 검증' }).click();
+  await expect(page.locator('[data-role=user]')).toHaveCount(0);
   await page.getByRole('button', { name: '고정', exact: true }).click();
   await expect(page.getByRole('button', { name: '고정 해제', exact: true })).toHaveAttribute(
     'aria-pressed',
