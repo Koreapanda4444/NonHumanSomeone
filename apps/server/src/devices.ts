@@ -1,3 +1,7 @@
+import {
+  ConversationPreferences,
+  conversationPreferenceSchema,
+} from '../../../packages/core/src/conversation-preferences.js';
 import { z } from 'zod';
 import { permissionChange } from '../../../packages/core/src/links.js';
 import type { Express } from 'express';
@@ -7,6 +11,27 @@ import { param, roomAccess } from './rooms.js';
 import { ParticipationPreferences } from '../../../packages/core/src/participation-preferences.js';
 import type { Session } from './auth.js';
 export function registerDevices(app: Express, deps: AppDependencies) {
+  const conversational = new ConversationPreferences(deps.store);
+  app.get('/api/v1/rooms/:id/conversation/preference', (req, res) =>
+    res.json(conversational.snapshot(req.user!.id, roomAccess(deps, req))),
+  );
+  app.patch('/api/v1/rooms/:id/conversation/preference', (req, res) => {
+    const room = roomAccess(deps, req),
+      input = z
+        .object({
+          scope: z.enum(['room', 'private']).default('room'),
+          value: conversationPreferenceSchema,
+        })
+        .strict()
+        .parse(req.body);
+    res.json(conversational.set(req.user!.id, room, input.value, input.scope));
+  });
+  app.delete('/api/v1/rooms/:id/conversation/preference', (req, res) => {
+    const room = roomAccess(deps, req),
+      scope = z.enum(['room', 'private']).parse(req.query.scope ?? 'room');
+    conversational.clear(req.user!.id, room, scope);
+    res.json(conversational.snapshot(req.user!.id, room));
+  });
   const participation = new ParticipationPreferences(deps.store);
   app.get('/api/v1/rooms/:id/participation/preference', (req, res) => {
     const room = roomAccess(deps, req);

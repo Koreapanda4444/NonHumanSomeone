@@ -119,3 +119,5 @@ can `POST /api/v1/rooms/:id/state/reset` with `{}`. Reset cancels current work
 and resets this character/room/segment; other rooms and segments are unchanged.
 Already applied event markers remain idempotent after reset. Temporary-room
 state is kept only in its transient engine and disappears with that conversation.
+
+Members can GET/PATCH/DELETE `/api/v1/rooms/:id/conversation/preference` for their own character-specific address, speech, jokes and length settings. PATCH accepts `{scope:"room"|"private",value:{...}}`; DELETE uses the optional scope query. Private scope is retained separately from room settings. Actor IDs are derived from authentication.
