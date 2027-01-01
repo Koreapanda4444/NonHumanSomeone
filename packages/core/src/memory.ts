@@ -438,7 +438,7 @@ export class MemoryService {
     });
   }
   search(context: ReadContext, query: string, budget = 5000) {
-    return searchMemories(this.readable(context), query, budget);
+    return searchMemories(this.readable(context), query, budget, context.now);
   }
   readable(context: ReadContext) {
     return [...this.store.list<Memory>('memories'), ...this.store.list<Memory>('summaries')]

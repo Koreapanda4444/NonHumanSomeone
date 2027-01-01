@@ -35,21 +35,41 @@ const stop = new Set([
 ]);
 export function terms(text: string) {
   const normal = text.normalize('NFKC').toLowerCase();
+  const compact = normal.replace(/\s+/gu, '');
   const result = new Set(
     normal
       .match(/[\p{L}\p{N}]+/gu)
       ?.map((x) =>
         x.replace(
-          /(?:이라고요|이라고|이야|야|에서는|으로|에서|이랑|에게|하고|라는|이란|은|는|을|를|의|에|가|와|과|도)$/u,
+          /(?:에게서|한테서|으로는|에서는|이라고요|이라고|이야|야|에서의|에선|으로|에서|이랑|에게|한테|하고|라는|이란|은|는|을|를|의|에|가|와|과|도)$/u,
           '',
         ),
       )
       .filter((x) => x.length >= 2 && !stop.has(x)) ?? [],
   );
-  for (const group of groups) if (group.some((t) => normal.includes(t))) result.add('@' + group[0]);
+  for (const sequence of normal.match(/(?:[가-힣]\s+){1,}[가-힣](?![가-힣])/gu) ?? [])
+    result.add(sequence.replace(/\s+/gu, '').replace(/(?:이야|야)$/u, ''));
+  for (const group of groups)
+    if (group.some((t) => compact.includes(t))) result.add('@' + group[0]);
   return result;
 }
-export function searchMemories(memories: Memory[], query: string, maxChars = 5000) {
+export function searchMemories(
+  memories: Memory[],
+  query: string,
+  maxChars = 5000,
+  now = Date.now(),
+) {
+  let since = -Infinity,
+    before = Infinity;
+  const day = Math.floor(now / 86400000) * 86400000;
+  if (/오늘.*(?:저장|기록|기억한)/u.test(query)) {
+    since = day;
+    before = day + 86400000;
+  } else if (/어제.*(?:저장|기록|기억한)/u.test(query)) {
+    since = day - 86400000;
+    before = day;
+  } else if (/최근.*(?:저장|기록|기억한)/u.test(query)) since = now - 7 * 86400000;
+  memories = memories.filter((m) => m.createdAt >= since && m.createdAt < before);
   const q = terms(query);
   if (!q.size) return [];
   const scored = memories
