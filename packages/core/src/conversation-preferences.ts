@@ -41,7 +41,7 @@ export class ConversationPreferences {
     });
   }
   version(actorId: string, room: Room) {
-    return (['room', ...(room.kind === 'personal' ? ['private'] : [])] as PreferenceScope[])
+    return (['room', ...(room.kind !== 'group' ? ['private'] : [])] as PreferenceScope[])
       .map(
         (scope) =>
           this.store.get<{ id: string; value: number }>(
