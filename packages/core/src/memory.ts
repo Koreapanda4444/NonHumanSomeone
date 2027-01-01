@@ -1,3 +1,4 @@
+import { memoryTypeSchema, memoryType, type MemoryType } from './memory-types.js';
 import { searchMemories } from './search.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -6,6 +7,8 @@ import type { Turn } from './engine.js';
 import { canRead, scopeFor, type ReadContext, type ScopedRecord } from './scopes.js';
 import { classify, permitted } from './policy.js';
 export interface Memory extends ScopedRecord {
+  memoryType?: MemoryType;
+  extraction?: 'explicit' | 'candidate';
   text: string;
   sourceIds: string[];
   createdAt: number;
@@ -22,7 +25,18 @@ export class MemoryService {
     sourceIds: string[],
     explicit = false,
     keywords: string[] = [],
+    metadata: { type?: MemoryType; expiresAt?: number } = {},
   ) {
+    const memoryTypeValue = memoryTypeSchema.parse(metadata.type ?? 'fact');
+    const expiresAt =
+      metadata.expiresAt === undefined
+        ? context.now + 90 * 86400000
+        : z
+            .number()
+            .finite()
+            .gt(context.now)
+            .max(Number.MAX_SAFE_INTEGER)
+            .parse(metadata.expiresAt);
     z.string().min(1).max(4000).parse(text);
     z.array(z.string()).min(1).max(50).parse(sourceIds);
     if (context.room.kind === 'temporary')
@@ -48,7 +62,9 @@ export class MemoryService {
       scopeId: scopeFor(context.room),
       characterId: context.room.characterId,
       rating: classify(text) as 0 | 12 | 15 | 17,
-      expiresAt: context.now + 90 * 86400000,
+      expiresAt,
+      memoryType: memoryTypeValue,
+      extraction: explicit ? 'explicit' : 'candidate',
       status: explicit ? 'approved' : 'candidate',
       text,
       sourceIds: [...new Set(sourceIds)],
@@ -197,8 +213,8 @@ export class MemoryService {
     return searchMemories(this.readable(context), query, budget);
   }
   readable(context: ReadContext) {
-    return [...this.store.list<Memory>('memories'), ...this.store.list<Memory>('summaries')].filter(
-      (m) => canRead(this.store, m, context),
-    );
+    return [...this.store.list<Memory>('memories'), ...this.store.list<Memory>('summaries')]
+      .filter((m) => canRead(this.store, m, context))
+      .map((m) => ({ ...m, memoryType: memoryType(m) }));
   }
 }

@@ -99,6 +99,7 @@ export class SummaryService {
       createdAt: context.now,
       pinned: false,
       kind: 'episode',
+      memoryType: context.room.kind === 'group' ? 'joint' : 'conversation',
       keywords: [],
       summaryType: context.room.kind === 'group' ? 'joint' : 'dialogue',
       participants: [...new Set(participants)],

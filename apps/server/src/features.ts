@@ -1,3 +1,4 @@
+import { memoryTypeSchema, memoryType } from '../../../packages/core/src/memory-types.js';
 import {
   compositionSchema,
   compositionSettings,
@@ -235,7 +236,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
             (m.ownerId === req.user!.id || canRead(store, m, ctx)) &&
             m.status !== 'deleted' &&
             m.status !== 'superseded',
-        ),
+        )
+        .map((m) => ({ ...m, memoryType: memoryType(m) })),
     );
   });
   app.get('/api/v1/memories/:id/sources', (req, res) => {
@@ -265,6 +267,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
         text: z.string(),
         sourceIds: z.array(z.string()).min(1),
         explicit: z.boolean().default(false),
+        memoryType: memoryTypeSchema.optional(),
+        expiresAt: z.number().finite().optional(),
         keywords: z.array(z.string().max(50)).max(30).default([]),
       })
       .strict()
@@ -278,6 +282,7 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
           input.sourceIds,
           input.explicit,
           input.keywords,
+          { type: input.memoryType, expiresAt: input.expiresAt },
         ),
       );
   });
