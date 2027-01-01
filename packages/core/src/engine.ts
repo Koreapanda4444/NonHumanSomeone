@@ -758,6 +758,12 @@ export class Engine {
           interpreted.text,
           base.stateEventId,
         );
+        const excludedMemorySources = new MemoryService(this.store).excludedSources({
+          actorId: actorFor(this.store, e),
+          room,
+          now: at,
+          cap,
+        });
         const history = budgetHistory(
           recent(
             this.store.list<Turn>('turns'),
@@ -765,7 +771,12 @@ export class Engine {
             at,
             cap,
             this.options.historyLimit ?? 20,
-          ).filter((t) => t.id !== user.id),
+          ).filter(
+            (t) =>
+              t.id !== user.id &&
+              !excludedMemorySources.has(t.id) &&
+              !t.contextSourceIds?.some((id) => excludedMemorySources.has(id)),
+          ),
           Math.max(0, 12000 - e.text.length - memories.reduce((sum, m) => sum + m.text.length, 0)),
         );
         const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.text);

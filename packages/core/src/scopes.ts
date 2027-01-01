@@ -27,6 +27,9 @@ export interface ScopedRecord {
   rating: Rating;
   expiresAt: number;
   status: string;
+  validFrom?: number;
+  validUntil?: number;
+  needsConfirmation?: boolean;
 }
 export interface ReadContext {
   actorId: string;
@@ -45,6 +48,9 @@ export interface MemoryGrant {
 export function canRead(store: Repository, item: ScopedRecord, context: ReadContext) {
   if (
     item.status !== 'approved' ||
+    (item.validFrom ?? -Infinity) > context.now ||
+    (item.validUntil ?? Infinity) <= context.now ||
+    item.needsConfirmation === true ||
     item.expiresAt <= context.now ||
     item.rating > context.cap ||
     item.characterId !== context.room.characterId

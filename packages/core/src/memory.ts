@@ -216,6 +216,10 @@ export class MemoryService {
       status: 'approved',
       sourceIds: ['correction:' + randomUUID()],
       kind: 'fact',
+      memoryType: 'correction',
+      validFrom: context.now,
+      validUntil: undefined,
+      needsConfirmation: false,
       confidence: 100,
       confidenceReason: 'user_correction',
       confirmedAt: context.now,
@@ -240,6 +244,78 @@ export class MemoryService {
       });
     });
     return next;
+  }
+  revise(
+    context: ReadContext,
+    id: string,
+    input: { operation: 'replace' | 'cancel' | 'recheck'; text?: string; validFrom?: number },
+  ) {
+    const old = this.owned(context.actorId, id);
+    if (old.scopeId !== scopeFor(context.room) || old.status !== 'approved')
+      throw Error('Invalid revision scope');
+    if (input.operation !== 'replace')
+      return this.store.transaction(() => {
+        this.invalidate(context.room.id, old.sourceIds, id, context.now);
+        const next = {
+          ...old,
+          status: input.operation === 'cancel' ? 'cancelled' : 'recheck',
+          needsConfirmation: input.operation === 'recheck',
+          validUntil: context.now,
+        };
+        this.store.put('memories', next);
+        return next;
+      });
+    const text = z.string().min(1).max(4000).parse(input.text),
+      at = z
+        .number()
+        .finite()
+        .parse(input.validFrom ?? context.now);
+    if (!permitted(text, context.cap)) throw Error('Memory exceeds content ceiling');
+    if (at <= context.now) return this.correct(context, id, text);
+    return this.store.transaction(() => {
+      const sourceId = 'correction:' + randomUUID(),
+        next: Memory = {
+          ...old,
+          id: randomUUID(),
+          text,
+          sourceIds: [sourceId],
+          createdAt: context.now,
+          validFrom: at,
+          validUntil: undefined,
+          confirmedAt: context.now,
+          needsConfirmation: false,
+          confidence: 100,
+          confidenceReason: 'dated_user_correction',
+          memoryType: 'correction',
+          replacedBy: undefined,
+        };
+      this.store.put('memories', { ...old, validUntil: at, replacedBy: next.id });
+      this.store.put('memories', next);
+      this.store.put('memory_sources', {
+        id: sourceId,
+        memoryId: next.id,
+        roomId: context.room.id,
+        ownerId: context.actorId,
+        text,
+        at: context.now,
+      });
+      this.invalidate(context.room.id, [], id, context.now);
+      return next;
+    });
+  }
+  excludedSources(context: ReadContext) {
+    return new Set(
+      this.store
+        .list<Memory>('memories')
+        .filter(
+          (m) =>
+            m.scopeId === scopeFor(context.room) &&
+            m.characterId === context.room.characterId &&
+            (['cancelled', 'recheck', 'superseded', 'deleted'].includes(m.status) ||
+              (m.validUntil ?? Infinity) <= context.now),
+        )
+        .flatMap((m) => m.sourceIds),
+    );
   }
   delete(context: ReadContext, id: string) {
     const m = this.owned(context.actorId, id);

@@ -326,6 +326,8 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
       .object({
         roomId: z.string(),
         approve: z.boolean().optional(),
+        operation: z.enum(['replace', 'cancel', 'recheck']).optional(),
+        validFrom: z.number().finite().optional(),
         importance: z.number().int().min(0).max(100).optional(),
         text: z.string().optional(),
         pinned: z.boolean().optional(),
@@ -337,7 +339,13 @@ export function registerFeatures(app: Express, deps: AppDependencies) {
     const ctx = context(deps, req, input.roomId);
     let m = memories.owned(req.user!.id, param(req, 'id'));
     if (m.scopeId !== scopeFor(ctx.room)) throw new ApiError(403, 'Memory scope mismatch');
-    if (input.text !== undefined) m = memories.correct(ctx, m.id, input.text);
+    if (input.operation)
+      m = memories.revise(ctx, m.id, {
+        operation: input.operation,
+        text: input.text,
+        validFrom: input.validFrom,
+      });
+    else if (input.text !== undefined) m = memories.correct(ctx, m.id, input.text);
     if (input.approve) m = memories.approve(req.user!.id, m.id, ctx.now);
     m = {
       ...m,
