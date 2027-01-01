@@ -137,6 +137,7 @@ export class MediaService {
     const room = this.store.get<Room>('rooms', media.roomId);
     if (
       !room ||
+      !isMember(this.store, room.id, actorId) ||
       (media.rating ?? 0) > this.cap(actorId, room) ||
       (media.ownerId !== actorId &&
         (room.kind !== 'group' || !isMember(this.store, room.id, actorId)))
@@ -148,7 +149,9 @@ export class MediaService {
     const media = this.metadata(actorId, id);
     const bytes =
       this.ephemeral.get(id)?.bytes ?? (await this.backends.get(media.backend)!.get(media.key));
-    return { media, bytes };
+    const current = this.metadata(actorId, id);
+    sniff(bytes, current.mime);
+    return { media: current, bytes };
   }
   async delete(actorId: string, id: string) {
     const m = this.ephemeral.get(id)?.media ?? this.store.get<Media>('media', id);

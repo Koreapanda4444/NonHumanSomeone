@@ -5,6 +5,7 @@ const schema = z.object({
   HOST: z.string().default('127.0.0.1'),
   DATA_DIR: z.string().default('.data'),
   TEXT_PROVIDER: z.enum(['mock', 'openai', 'gemini', 'openrouter']).default('mock'),
+  TEXT_VISION: z.enum(['true', 'false']).default('false'),
   DAILY_CALLS: positive.default(100),
   MAX_TOKENS: positive.max(16384).default(700),
   HISTORY_LIMIT: z.coerce.number().int().min(0).max(100).default(20),
@@ -37,6 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     ...config,
     provider,
+    vision: config.TEXT_VISION === 'true',
     apiKey,
     model: model!,
     discord,

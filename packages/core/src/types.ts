@@ -102,5 +102,6 @@ export interface ModelOutput {
 export interface TextProvider {
   name: string;
   modelId?: string;
+  supportsVision?: boolean;
   generate(input: ModelInput): Promise<ModelOutput>;
 }

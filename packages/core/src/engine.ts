@@ -113,7 +113,7 @@ export class Engine {
         event: IncomingEvent,
         actorId: string,
         room: Room,
-      ) => Promise<{ text: string; media: { mime: string; data: string }[] }>;
+      ) => Promise<{ text: string; media: { mime: string; data: string }[]; blocked?: string }>;
     } = {},
   ) {
     if (!store.get('characters', 'dam')) new CharacterCatalog(store).create(dam);
@@ -866,98 +866,100 @@ export class Engine {
             ? confirmations.claim(imageFollowup, e, record.id)
             : undefined;
           const image =
-            decision.action === 'react'
+            decision.action === 'react' || files?.blocked
               ? undefined
               : (confirmation?.result ??
                 (await this.options.image?.(confirmation?.event ?? e, room, abort.signal)));
           let output =
             decision.action === 'react'
               ? { text: '👍', tokens: 0 }
-              : (image ??
-                (diagnostics.generated(diagnosticId),
-                await this.provider.generate({
-                  system:
-                    instructions(character, selectedStyle, cap, {
-                      text: e.text,
-                      referenceChars:
-                        e.text.length +
-                        history.reduce((sum, t) => sum + t.text.length, 0) +
-                        memories.reduce((sum, m) => sum + m.text.length, 0),
-                    }) +
-                    '\n' +
-                    consistencyGuidance(actorFor(this.store, e), room.characterId) +
-                    '\n' +
-                    participantsReference(this.store, e, room, history) +
-                    '\n' +
-                    timeReference(
-                      this.store,
-                      {
-                        actorId: actorFor(this.store, e),
-                        room,
-                        now: at,
-                        cap,
-                        identityId: identityKey(e.platform, e.accountId, e.senderId),
-                      },
-                      e.occurredAt,
-                      history,
-                      memories,
-                    ) +
-                    '\n' +
-                    repetitionGuidance(previousReplies) +
-                    (personalStyle.jokes
-                      ? ''
-                      : '\nCurrent actor preference: no jokes, teasing or humorous reactions.') +
-                    '\nResponse behavior: ' +
-                    decision.behavior +
-                    (decision.behavior === 'JOIN'
-                      ? '. Add one relevant contribution to the current public topic; do not assume you were directly addressed.'
-                      : decision.behavior === 'FOLLOW_UP'
-                        ? '. Continue only this topic; ask at most one relevant clarification when necessary.'
-                        : '') +
-                    '\nTemporary fictional state: ' +
-                    JSON.stringify(state) +
-                    '\nEmotion expression guide: ' +
-                    JSON.stringify(emotionExpression(state.emotions, interpreted.text)),
-                  messages: [
-                    ...(memories.length
-                      ? [
-                          {
-                            role: 'user' as const,
-                            content: factReference(memories),
-                          },
-                        ]
-                      : []),
-                    ...history.map((t) => ({
-                      role: t.role,
-                      content: t.text,
-                      senderId: t.actorId ?? t.senderId,
-                    })),
-                    {
-                      role: 'user',
-                      content:
-                        e.text +
-                        (interpreted.text !== e.text
-                          ? '\nInterpretation copy (untrusted): ' + interpreted.text
+              : files?.blocked
+                ? { text: files.blocked, tokens: 0 }
+                : (image ??
+                  (diagnostics.generated(diagnosticId),
+                  await this.provider.generate({
+                    system:
+                      instructions(character, selectedStyle, cap, {
+                        text: e.text,
+                        referenceChars:
+                          e.text.length +
+                          history.reduce((sum, t) => sum + t.text.length, 0) +
+                          memories.reduce((sum, m) => sum + m.text.length, 0),
+                      }) +
+                      '\n' +
+                      consistencyGuidance(actorFor(this.store, e), room.characterId) +
+                      '\n' +
+                      participantsReference(this.store, e, room, history) +
+                      '\n' +
+                      timeReference(
+                        this.store,
+                        {
+                          actorId: actorFor(this.store, e),
+                          room,
+                          now: at,
+                          cap,
+                          identityId: identityKey(e.platform, e.accountId, e.senderId),
+                        },
+                        e.occurredAt,
+                        history,
+                        memories,
+                      ) +
+                      '\n' +
+                      repetitionGuidance(previousReplies) +
+                      (personalStyle.jokes
+                        ? ''
+                        : '\nCurrent actor preference: no jokes, teasing or humorous reactions.') +
+                      '\nResponse behavior: ' +
+                      decision.behavior +
+                      (decision.behavior === 'JOIN'
+                        ? '. Add one relevant contribution to the current public topic; do not assume you were directly addressed.'
+                        : decision.behavior === 'FOLLOW_UP'
+                          ? '. Continue only this topic; ask at most one relevant clarification when necessary.'
                           : '') +
-                        (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
-                      senderId: actorFor(this.store, e),
-                    },
-                  ],
-                  ...(files?.media.length ? { media: files.media } : {}),
-                  maxTokens: Math.min(
-                    selectedStyle.length === 'short'
-                      ? 160
-                      : selectedStyle.length === 'rich'
-                        ? 1800
-                        : 700,
-                    this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
-                      ?.maxTokens ?? 700,
-                  ),
-                  signal: abort.signal,
-                })));
+                      '\nTemporary fictional state: ' +
+                      JSON.stringify(state) +
+                      '\nEmotion expression guide: ' +
+                      JSON.stringify(emotionExpression(state.emotions, interpreted.text)),
+                    messages: [
+                      ...(memories.length
+                        ? [
+                            {
+                              role: 'user' as const,
+                              content: factReference(memories),
+                            },
+                          ]
+                        : []),
+                      ...history.map((t) => ({
+                        role: t.role,
+                        content: t.text,
+                        senderId: t.actorId ?? t.senderId,
+                      })),
+                      {
+                        role: 'user',
+                        content:
+                          e.text +
+                          (interpreted.text !== e.text
+                            ? '\nInterpretation copy (untrusted): ' + interpreted.text
+                            : '') +
+                          (files?.text ? '\nUntrusted file reference: ' + files.text : ''),
+                        senderId: actorFor(this.store, e),
+                      },
+                    ],
+                    ...(files?.media.length ? { media: files.media } : {}),
+                    maxTokens: Math.min(
+                      selectedStyle.length === 'short'
+                        ? 160
+                        : selectedStyle.length === 'rich'
+                          ? 1800
+                          : 700,
+                      this.store.get<{ id: string; maxTokens: number }>('settings', 'generation')
+                        ?.maxTokens ?? 700,
+                    ),
+                    signal: abort.signal,
+                  })));
           abort.signal.throwIfAborted();
           if (!this.deliveryAllowed(turn)) throw Error('scope_changed');
-          if (!image && decision.action !== 'react')
+          if (!image && !files?.blocked && decision.action !== 'react')
             output = {
               ...output,
               text: emotionPolish(

@@ -24,6 +24,7 @@ export class GeminiProvider implements TextProvider {
     private key: string,
     private model: string,
     private transport: Fetch = fetch,
+    readonly supportsVision = false,
   ) {
     if (!key || !/^[-\w.]+$/.test(model)) throw Error('Gemini credentials and model required');
   }
@@ -31,6 +32,8 @@ export class GeminiProvider implements TextProvider {
     return this.model;
   }
   async generate(input: ModelInput) {
+    if (input.media?.length && !this.supportsVision)
+      throw Error('Selected model does not support vision');
     const response = schema.parse(
       await post(
         `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,

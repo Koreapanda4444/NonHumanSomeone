@@ -19,6 +19,7 @@ export class OpenAIProvider implements TextProvider {
     private key: string,
     private model: string,
     private transport: Fetch = fetch,
+    readonly supportsVision = false,
   ) {
     if (!key || !model) throw Error('OpenAI credentials and model required');
   }
@@ -26,6 +27,8 @@ export class OpenAIProvider implements TextProvider {
     return this.model;
   }
   async generate(input: ModelInput) {
+    if (input.media?.length && !this.supportsVision)
+      throw Error('Selected model does not support vision');
     const response = schema.parse(
       await post(
         'https://api.openai.com/v1/responses',

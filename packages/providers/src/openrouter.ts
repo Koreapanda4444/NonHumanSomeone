@@ -18,6 +18,7 @@ export class OpenRouterProvider implements TextProvider {
     private key: string,
     private model: string,
     private transport: Fetch = fetch,
+    readonly supportsVision = false,
   ) {
     if (!key || !model) throw Error('OpenRouter credentials and model required');
   }
@@ -25,6 +26,8 @@ export class OpenRouterProvider implements TextProvider {
     return this.model;
   }
   async generate(input: ModelInput) {
+    if (input.media?.length && !this.supportsVision)
+      throw Error('Selected model does not support vision');
     const r = schema.parse(
       await post(
         'https://openrouter.ai/api/v1/chat/completions',
