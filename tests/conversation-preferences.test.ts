@@ -115,3 +115,53 @@ test('C112 generation applies current then scoped then private then room/charact
     store.close();
   }
 });
+test('C116 changing a current actor preference cancels an already-generating reply; another actor change does not', async () => {
+  const { Engine } = await import('../packages/core/src/engine.js'),
+    { incomingSchema } = await import('../packages/core/src/types.js');
+  const store = new SqliteRepository();
+  let release!: () => void,
+    entered!: () => void,
+    sends = 0;
+  const gate = new Promise<void>((r) => (release = r)),
+    ready = new Promise<void>((r) => (entered = r)),
+    engine = new Engine(store, {
+      name: 'held',
+      generate: async () => {
+        entered();
+        await gate;
+        return { text: 'old answer.', tokens: 1 };
+      },
+    }),
+    e = incomingSchema.parse({
+      platform: 'web',
+      accountId: 'local',
+      senderId: 'a',
+      roomId: 'r',
+      eventId: 'one',
+      occurredAt: Date.now(),
+      text: '설명해줘',
+    }),
+    room = engine.roomFor(e),
+    prefs = new ConversationPreferences(store);
+  try {
+    const work = engine.receive(e, async () => {
+      sends++;
+    });
+    await ready;
+    prefs.set('b', room, { address: 'another' });
+    assert.equal(
+      engine.deliveryAllowed(
+        engine.findTurn(JSON.stringify(['web', 'local', 'one']) + ':assistant')!,
+      ),
+      true,
+    );
+    prefs.set('a', room, { speech: 'polite' });
+    release();
+    assert.equal((await work)!.status, 'cancelled');
+    assert.equal(sends, 0);
+  } finally {
+    release();
+    await engine.shutdown();
+    store.close();
+  }
+});

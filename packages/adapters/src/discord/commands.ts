@@ -1,3 +1,4 @@
+import { ConversationPreferences } from '../../../core/src/conversation-preferences.js';
 import { effectiveSettings } from '../../../core/src/effective-settings.js';
 import {
   ParticipationPreferences,
@@ -61,7 +62,7 @@ export class DiscordCommands {
     const admin =
       commandAdmin(input, this.policy) ||
       store.get<{ id: string; role: string }>('users', actorId)?.role === 'owner';
-    const read = new Set(['help', 'status', 'mode', 'participation']);
+    const read = new Set(['help', 'status', 'mode', 'participation', 'preference']);
     if (
       !read.has(command.name) &&
       command.name !== 'link' &&
@@ -76,7 +77,29 @@ export class DiscordCommands {
         ? this.voice.command(input, command.args, admin)
         : '음성 기능이 설정되지 않았어.';
     if (command.name === 'help')
-      return '!status · !participation on|off|inherit [room|guild|global] · !mode [OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit] · !mode server MODE · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+      return '!preference status|reset|address|speech|jokes|length · !status · !participation on|off|inherit [room|guild|global] · !mode [OFF|MENTION|CONVERSATION|AUTO|ALWAYS|inherit] · !mode server MODE · !reset · !memory status|reset · !image on|off · !style short|normal|rich · !server on|off|status · !persona ID up|same|down · !link CODE';
+    if (command.name === 'preference') {
+      const prefs = new ConversationPreferences(store);
+      if (!arg || arg === 'status')
+        return '내 대화 선호: ' + JSON.stringify(prefs.read(actorId, room));
+      if (arg === 'reset') {
+        prefs.clear(actorId, room);
+        return '이 방의 내 대화 선호를 기본값으로 돌렸어.';
+      }
+      if (!['address', 'speech', 'jokes', 'length'].includes(arg))
+        return '!preference address|speech|jokes|length VALUE 또는 reset';
+      try {
+        const value = arg === 'address' ? command.args.slice(1).join(' ') : second;
+        const parsed =
+          arg === 'jokes' ? (value === 'on' ? true : value === 'off' ? false : value) : value;
+        return (
+          '내 대화 선호: ' +
+          JSON.stringify(prefs.set(actorId, room, { ...prefs.read(actorId, room), [arg]: parsed }))
+        );
+      } catch {
+        return '호칭 40자 이하 · speech casual|polite|mixed · jokes on|off · length short|normal|rich';
+      }
+    }
     if (command.name === 'participation') {
       const preferences = new ParticipationPreferences(store);
       if (!arg || arg === 'status')

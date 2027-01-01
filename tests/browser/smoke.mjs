@@ -102,6 +102,13 @@ try {
   await page.getByRole('button', { name: '정정 저장', exact: true }).click();
   await expect(page.locator('.memory-text').first()).toContainText('새별숲');
   await page.getByRole('button', { name: '계정 · 방 설정', exact: true }).click();
+  await page.getByLabel('나의 호칭', { exact: true }).fill('브라우저 호칭');
+  await page.getByLabel('나에게 쓰는 말투', { exact: true }).selectOption('polite');
+  await page.getByRole('button', { name: '내 대화 선호 저장', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '내 대화 선호를 반영' })).toBeVisible();
+  await expect(page.getByLabel('나의 호칭', { exact: true })).toHaveValue('브라우저 호칭');
+  await page.getByRole('button', { name: '내 대화 선호 상속', exact: true }).click();
+  await expect(page.getByLabel('나의 호칭', { exact: true })).toHaveValue('');
   await expect(
     page.getByRole('heading', { name: '가상 캐릭터의 일시적 상태', exact: true }),
   ).toBeVisible();

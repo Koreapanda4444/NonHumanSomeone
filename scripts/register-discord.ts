@@ -12,6 +12,7 @@ const commands = [
   'status',
   'mode',
   'participation',
+  'preference',
   'reset',
   'memory',
   'image',

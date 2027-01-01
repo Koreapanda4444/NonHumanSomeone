@@ -1,3 +1,7 @@
+import type {
+  ConversationPreference,
+  PreferenceScope,
+} from '../../../packages/core/src/conversation-preferences.js';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { api, errorText, type User } from './api.js';
 import { RoomSettings, type Room } from './Workspace.js';
@@ -34,6 +38,51 @@ export function ConnectionsPage({
   onChange: () => void;
   onLogout: () => void;
 }) {
+  const [ownScope, setOwnScope] = useState<PreferenceScope>('room'),
+    [ownPreference, setOwnPreference] = useState<ConversationPreference>({}),
+    [ownSnapshot, setOwnSnapshot] = useState<{
+      room: ConversationPreference;
+      private: ConversationPreference;
+    }>({ room: {}, private: {} }),
+    [interaction, setInteraction] = useState<{
+      count: number;
+      firstAt: number | null;
+      lastAt: number | null;
+    }>();
+  const loadOwn = () => {
+    if (!room) return;
+    const id = room.id;
+    void Promise.all([
+      api<typeof ownSnapshot>('/rooms/' + id + '/conversation/preference'),
+      api<NonNullable<typeof interaction>>('/rooms/' + id + '/conversation/history'),
+    ])
+      .then(([prefs, history]) => {
+        if (activeRoom.current !== id) return;
+        setOwnSnapshot(prefs);
+        setOwnPreference(prefs[ownScope]);
+        setInteraction(history);
+      })
+      .catch((e) => setError(errorText(e)));
+  };
+  useEffect(() => {
+    setOwnPreference({});
+    setInteraction(undefined);
+    loadOwn();
+  }, [room?.id, room?.characterId, ownScope]);
+  const changeOwn = async (clear = false) => {
+    if (!room) return;
+    try {
+      await api(
+        '/rooms/' + room.id + '/conversation/preference' + (clear ? '?scope=' + ownScope : ''),
+        clear ? 'DELETE' : 'PATCH',
+        clear ? undefined : { scope: ownScope, value: ownPreference },
+      );
+      loadOwn();
+      setNotice('내 대화 선호를 반영했어요.');
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
   const [emotionState, setEmotionState] = useState<{
     characterId: string;
     emotions: Record<string, number>;
@@ -405,6 +454,105 @@ export function ConnectionsPage({
               </div>
             </>
           )}
+        </section>
+      )}
+      {room && (
+        <section className="card">
+          <h2>나의 대화 방식</h2>
+          <fieldset disabled={!interaction}>
+            <label>
+              대화 선호 범위
+              <select
+                aria-label="대화 선호 범위"
+                value={ownScope}
+                onChange={(e) => {
+                  const scope = e.target.value as PreferenceScope;
+                  setOwnScope(scope);
+                  setOwnPreference(ownSnapshot[scope]);
+                }}
+              >
+                <option value="room">현재 캐릭터 · 이 방</option>
+                <option value="private">현재 캐릭터 · 비공개 대화</option>
+              </select>
+            </label>
+            <p>비공개 대화 선호는 그룹 답변에 적용되지 않아요.</p>
+            <label>
+              나의 호칭
+              <input
+                value={ownPreference.address ?? ''}
+                maxLength={40}
+                onChange={(e) => setOwnPreference({ ...ownPreference, address: e.target.value })}
+              />
+            </label>
+            <label>
+              나에게 쓰는 말투
+              <select
+                aria-label="나에게 쓰는 말투"
+                value={ownPreference.speech ?? ''}
+                onChange={(e) =>
+                  setOwnPreference({
+                    ...ownPreference,
+                    speech: (e.target.value || undefined) as ConversationPreference['speech'],
+                  })
+                }
+              >
+                <option value="">기본값</option>
+                <option value="casual">반말</option>
+                <option value="polite">존댓말</option>
+                <option value="mixed">혼합</option>
+              </select>
+            </label>
+            <label>
+              내 답변 길이
+              <select
+                aria-label="내 답변 길이"
+                value={ownPreference.length ?? ''}
+                onChange={(e) =>
+                  setOwnPreference({
+                    ...ownPreference,
+                    length: (e.target.value || undefined) as ConversationPreference['length'],
+                  })
+                }
+              >
+                <option value="">기본값</option>
+                <option value="short">짧게</option>
+                <option value="normal">보통</option>
+                <option value="rich">자세히</option>
+              </select>
+            </label>
+            <label>
+              나에게 농담 허용
+              <select
+                aria-label="나에게 농담 허용"
+                value={ownPreference.jokes === undefined ? '' : String(ownPreference.jokes)}
+                onChange={(e) =>
+                  setOwnPreference({
+                    ...ownPreference,
+                    jokes: e.target.value === '' ? undefined : e.target.value === 'true',
+                  })
+                }
+              >
+                <option value="">기본값</option>
+                <option value="true">허용</option>
+                <option value="false">제한</option>
+              </select>
+            </label>
+            <button onClick={() => void changeOwn()}>내 대화 선호 저장</button>
+            <button onClick={() => void changeOwn(true)}>내 대화 선호 상속</button>
+            <p>
+              확인된 상호작용 {interaction?.count ?? 0}회 · 최근{' '}
+              {interaction?.lastAt ? new Date(interaction.lastAt).toLocaleString() : '없음'}
+            </p>
+            <button
+              onClick={() => {
+                void api('/rooms/' + room.id + '/conversation/history', 'DELETE')
+                  .then(loadOwn)
+                  .catch((e) => setError(errorText(e)));
+              }}
+            >
+              내 상호작용 기록 삭제
+            </button>
+          </fieldset>
         </section>
       )}
       {room && (

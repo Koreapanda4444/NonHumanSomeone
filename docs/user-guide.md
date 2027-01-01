@@ -75,3 +75,13 @@ logical event. No absence, unanswered message or login pattern adds negative
 emotion. Differences decay toward baseline with elapsed time and require no
 idle task. Current serious intent overrides optional humor and exaggerated
 reactions. Room owners can inspect and reset the current segment in settings.
+
+Conversation preferences are scoped to your stable account, character and room.
+A separate private-conversation profile never applies in a group. A current
+message override takes priority, followed by stored scoped preferences and the
+room/character defaults. Saving or resetting a preference invalidates a pending
+reply using its previous revision. The account settings page also lets you
+delete your interaction timestamps/topics and control automatic participation.
+Discord `!preference status|reset|address|speech|jokes|length` uses the same store;
+the slash registration specification includes the same handler. Linking an
+account is not consent to share memories, and unlinking invalidates pending work.

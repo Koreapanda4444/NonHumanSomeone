@@ -72,6 +72,7 @@ export interface Turn extends Message {
   pieces?: string[];
   deliveredPieces?: number;
   stateEventId?: string;
+  preferenceRevision?: string;
 }
 export class Engine {
   private stopped = false;
@@ -247,7 +248,13 @@ export class Engine {
       this.partialStillRelevant(turn) &&
       (() => {
         const source = this.sourceEvent(turn.sourceEventId);
-        return source && isMember(this.store, room.id, actorFor(this.store, source));
+        return (
+          source &&
+          isMember(this.store, room.id, actorFor(this.store, source)) &&
+          (turn.preferenceRevision === undefined ||
+            new ConversationPreferences(this.store).version(actorFor(this.store, source), room) ===
+              turn.preferenceRevision)
+        );
       })() &&
       new ParticipationModes(this.store).resolve(room).mode !== 'OFF' &&
       (turn.participationKind !== 'automatic' ||
@@ -680,6 +687,10 @@ export class Engine {
           policyVersion: room.policyVersion,
           permissionVersion,
           behavior: decision.behavior,
+          preferenceRevision: new ConversationPreferences(this.store).version(
+            actorFor(this.store, e),
+            room,
+          ),
           autonomous:
             effective.participation.mode === 'AUTO' &&
             !e.direct &&
