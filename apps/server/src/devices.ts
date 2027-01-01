@@ -1,3 +1,4 @@
+import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import {
   ConversationPreferences,
   conversationPreferenceSchema,
@@ -58,6 +59,7 @@ export function registerDevices(app: Express, deps: AppDependencies) {
   });
   app.get('/api/v1/preferences', (req, res) =>
     res.json({
+      ...new Timezones(deps.store).forActor(req.user!.id),
       rating:
         deps.store.get<{ id: string; value: number }>('settings', 'user-rating:' + req.user!.id)
           ?.value ?? 0,
@@ -65,10 +67,16 @@ export function registerDevices(app: Express, deps: AppDependencies) {
   );
   app.patch('/api/v1/preferences', (req, res) => {
     const input = z
-      .object({ rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]) })
+      .object({
+        rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]).optional(),
+        timezone: timezoneSchema.nullable().optional(),
+      })
       .strict()
       .parse(req.body);
-    deps.store.put('settings', { id: 'user-rating:' + req.user!.id, value: input.rating });
+    if (input.rating !== undefined)
+      deps.store.put('settings', { id: 'user-rating:' + req.user!.id, value: input.rating });
+    if (input.timezone !== undefined)
+      new Timezones(deps.store).setActor(req.user!.id, input.timezone);
     permissionChange(deps.store);
     res.json(input);
   });

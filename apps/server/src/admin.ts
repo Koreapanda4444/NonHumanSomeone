@@ -1,3 +1,4 @@
+import { Timezones, timezoneSchema } from '../../../packages/core/src/timezones.js';
 import { embeddingConfigSchema, embeddingConfig } from '../../../packages/core/src/embeddings.js';
 import { ParticipationDiagnostics } from '../../../packages/core/src/participation-diagnostics.js';
 import {
@@ -85,6 +86,7 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
   );
   app.get('/api/v1/admin/settings', owner, (_req, res) =>
     res.json({
+      serverTimezone: new Timezones(store).server(),
       rating: store.get<{ id: string; value: number }>('settings', 'server-rating')?.value ?? 0,
       limits: store.get('settings', 'usage-limits') ?? { dailyCalls: 100 },
       generation: store.get('settings', 'generation') ?? { maxTokens: 700 },
@@ -104,6 +106,7 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
       const input = z
         .object({
           imagesEnabled: z.boolean().optional(),
+          serverTimezone: timezoneSchema.optional(),
           rating: z.union([z.literal(0), z.literal(12), z.literal(15), z.literal(17)]).optional(),
           dailyCalls: z.number().int().min(1).max(100000).optional(),
           maxTokens: z.number().int().min(80).max(16384).optional(),
@@ -113,6 +116,7 @@ export function registerAdmin(app: Express, deps: AppDependencies) {
         .strict()
         .parse(req.body);
       store.transaction(() => {
+        if (input.serverTimezone) new Timezones(store).setServer(input.serverTimezone);
         if (input.imagesEnabled !== undefined)
           store.put('settings', { id: 'images-enabled', value: input.imagesEnabled });
         if (input.rating !== undefined)

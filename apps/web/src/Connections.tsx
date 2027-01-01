@@ -1,3 +1,4 @@
+import { useTimezone } from './Timezone.js';
 import type {
   ConversationPreference,
   PreferenceScope,
@@ -38,6 +39,7 @@ export function ConnectionsPage({
   onChange: () => void;
   onLogout: () => void;
 }) {
+  const timezone = useTimezone();
   const [ownScope, setOwnScope] = useState<PreferenceScope>('room'),
     [ownPreference, setOwnPreference] = useState<ConversationPreference>({}),
     [ownSnapshot, setOwnSnapshot] = useState<{
@@ -198,6 +200,25 @@ export function ConnectionsPage({
     <main className="panel feature-page">
       <span className="eyebrow">CONNECTIONS</span>
       <h1>계정과 대화 설정</h1>
+      <section className="card">
+        <h2>표시 시간대</h2>
+        <p>적용 시간대: {timezone}. 시각은 UTC 기준으로 저장해요.</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = String(new FormData(e.currentTarget).get('timezone'));
+            void api('/preferences', 'PATCH', { timezone: input || null })
+              .then(() => window.dispatchEvent(new Event('nhs:preferences')))
+              .catch((e) => setError(errorText(e)));
+          }}
+        >
+          <label>
+            내 시간대
+            <input name="timezone" placeholder="Asia/Seoul · 비우면 서버 기본값" />
+          </label>
+          <button>시간대 저장</button>
+        </form>
+      </section>
       {error && (
         <p role="alert" className="error">
           {error}
@@ -541,7 +562,9 @@ export function ConnectionsPage({
             <button onClick={() => void changeOwn(true)}>내 대화 선호 상속</button>
             <p>
               확인된 상호작용 {interaction?.count ?? 0}회 · 최근{' '}
-              {interaction?.lastAt ? new Date(interaction.lastAt).toLocaleString() : '없음'}
+              {interaction?.lastAt
+                ? new Date(interaction.lastAt).toLocaleString('ko-KR', { timeZone: timezone })
+                : '없음'}
             </p>
             <button
               onClick={() => {
@@ -643,7 +666,8 @@ export function ConnectionsPage({
           <div className="card" key={s.id}>
             <strong>{s.text}</strong>
             <p>
-              {new Date(s.dueAt).toLocaleString('ko-KR')} · {s.timezone} · {s.status}
+              {new Date(s.dueAt).toLocaleString('ko-KR', { timeZone: timezone })} · {s.timezone} ·{' '}
+              {s.status}
             </p>
             {s.status === 'queued' && (
               <button onClick={() => void change(`/schedules/${s.id}`, 'DELETE')}>예약 취소</button>
@@ -658,7 +682,7 @@ export function ConnectionsPage({
           <div className="toolbar card" key={d.id}>
             <span>
               {d.current ? '현재 세션' : '다른 세션'} ·{' '}
-              {new Date(d.createdAt).toLocaleString('ko-KR')}
+              {new Date(d.createdAt).toLocaleString('ko-KR', { timeZone: timezone })}
             </span>
             <button
               onClick={() => {

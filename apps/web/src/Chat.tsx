@@ -1,3 +1,4 @@
+import { useTimezone } from './Timezone.js';
 import { useVoice } from './Voice.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, uploadFile, errorText, type User } from './api.js';
@@ -42,6 +43,7 @@ const reasons: Record<string, string> = {
   rating_output: '표현 범위 안의 답변을 만들지 못했어요.',
 };
 export function Chat({ room, user, onChange }: { room: Room; user: User; onChange: () => void }) {
+  const timezone = useTimezone();
   const [directory, setDirectory] = useState<{ id: string; name: string }[]>([]);
   const [files, setFiles] = useState<{ id: string; mime: string; name: string }[]>([]),
     [uploading, setUploading] = useState(false);
@@ -240,7 +242,11 @@ export function Chat({ room, user, onChange }: { room: Room; user: User; onChang
                   : (directory.find((u) => u.id === t.senderId || u.id === t.actorId)?.name ??
                     '참여자 ' + t.senderId.slice(-6))}
               <time>
-                {new Date(t.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
+                {new Date(t.at).toLocaleTimeString('ko-KR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  timeZone: timezone,
+                })}
               </time>
             </div>
             {t.replyTo && (

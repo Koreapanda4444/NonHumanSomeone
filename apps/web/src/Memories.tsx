@@ -1,3 +1,4 @@
+import { useTimezone } from './Timezone.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText, type User } from './api.js';
 import type { Room } from './Workspace.js';
@@ -30,6 +31,7 @@ interface Grant {
   active: boolean;
 }
 export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
+  const timezone = useTimezone();
   const [memories, setMemories] = useState<Memory[]>([]),
     [summaries, setSummaries] = useState<Summary[]>([]),
     [turns, setTurns] = useState<Turn[]>([]),
@@ -167,7 +169,9 @@ export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
               {m.status === 'candidate' ? '검토할 후보' : '승인된 기억'}
             </span>
             {m.pinned && <span className="tag">고정됨</span>}
-            <span className="muted">{new Date(m.createdAt).toLocaleDateString('ko-KR')}</span>
+            <span className="muted">
+              {new Date(m.createdAt).toLocaleDateString('ko-KR', { timeZone: timezone })}
+            </span>
           </div>
           {edit === m.id ? (
             <label>
@@ -187,7 +191,8 @@ export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
           <p className="muted">
             {m.pinned
               ? '직접 해제할 때까지 고정'
-              : new Date(m.expiresAt).toLocaleString('ko-KR') + ' 만료'}{' '}
+              : new Date(m.expiresAt).toLocaleString('ko-KR', { timeZone: timezone }) +
+                ' 만료'}{' '}
             · 출처 {m.sourceIds.length}건
           </p>
           <div className="toolbar">
@@ -324,7 +329,9 @@ export function MemoriesPage({ room, user }: { room?: Room; user: User }) {
               <div className="card" key={i}>
                 <span className="muted">
                   {s.kind}
-                  {s.at ? ' · ' + new Date(s.at).toLocaleString('ko-KR') : ''}
+                  {s.at
+                    ? ' · ' + new Date(s.at).toLocaleString('ko-KR', { timeZone: timezone })
+                    : ''}
                 </span>
                 <p className="memory-text">{s.text}</p>
               </div>

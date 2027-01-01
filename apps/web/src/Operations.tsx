@@ -1,3 +1,4 @@
+import { useTimezone } from './Timezone.js';
 import { useEffect, useState } from 'react';
 import { api, errorText } from './api.js';
 interface Status {
@@ -40,6 +41,7 @@ interface BackupItem {
   files: number;
 }
 export function OperationsPage() {
+  const timezone = useTimezone();
   const [backups, setBackups] = useState<{ enabled: boolean; items: BackupItem[] }>({
     enabled: false,
     items: [],
@@ -387,7 +389,8 @@ export function OperationsPage() {
             .reverse()
             .map((e) => (
               <p key={e.id}>
-                {e.provider} · {e.category} · {new Date(e.at).toLocaleString('ko-KR')}
+                {e.provider} · {e.category} ·{' '}
+                {new Date(e.at).toLocaleString('ko-KR', { timeZone: timezone })}
               </p>
             ))
         ) : (
@@ -415,7 +418,7 @@ export function OperationsPage() {
         {backupNotice && <p role="status">{backupNotice}</p>}
         {backups.items.map((b) => (
           <div className="card" key={b.id}>
-            <strong>{new Date(b.createdAt).toLocaleString('ko-KR')}</strong>
+            <strong>{new Date(b.createdAt).toLocaleString('ko-KR', { timeZone: timezone })}</strong>
             <p className="muted">
               {b.id} · 파일 {b.files}개
             </p>
