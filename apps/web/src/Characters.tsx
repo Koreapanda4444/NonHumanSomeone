@@ -400,6 +400,35 @@ export function CharactersPage({
                 }}
               />
             </label>
+            <fieldset>
+              <legend>이미지 외형 설정 (캐릭터 버전에 함께 저장)</legend>
+              {(['features', 'outfit', 'palette', 'style'] as const).map((key) => (
+                <label key={key}>
+                  {{ features: '외형', outfit: '의상', palette: '색감', style: '표현 스타일' }[key]}
+                  <textarea
+                    value={draft.presentation.appearance?.[key] ?? ''}
+                    maxLength={key === 'features' ? 1000 : key === 'palette' ? 300 : 500}
+                    onChange={(e) =>
+                      update('presentation', {
+                        ...draft.presentation,
+                        appearance: {
+                          features: '',
+                          outfit: '',
+                          palette: '',
+                          style: '',
+                          ...draft.presentation.appearance,
+                          [key]: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              ))}
+              <p className="muted">
+                가상 캐릭터 묘사에만 사용해요. 실제 이미지의 일관성은 생성 결과를 확인해야 평가할 수
+                있어요.
+              </p>
+            </fieldset>
             {draft.presentation.avatarMediaId && (
               <button
                 onClick={() =>

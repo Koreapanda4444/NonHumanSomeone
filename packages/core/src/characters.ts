@@ -2,6 +2,14 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Room, Repository } from './ports.js';
 import { ConversationSessions } from './conversation-sessions.js';
+export const appearanceSchema = z
+  .object({
+    features: z.string().max(1000).default(''),
+    outfit: z.string().max(500).default(''),
+    palette: z.string().max(300).default(''),
+    style: z.string().max(500).default(''),
+  })
+  .strict();
 const score = z.number().int().min(0).max(100);
 export const characterSchema = z
   .object({
@@ -55,6 +63,7 @@ export const characterSchema = z
       .object({
         avatarMediaId: z.string().uuid().nullable().default(null),
         defaultVoice: z.string().max(80).default(''),
+        appearance: appearanceSchema.optional(),
       })
       .strict()
       .default({ avatarMediaId: null, defaultVoice: '' }),
