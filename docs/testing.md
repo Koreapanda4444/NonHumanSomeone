@@ -47,3 +47,5 @@ separately. This is a deterministic contract evaluation, not a measurement of
 live model quality or a real Discord-account integration result.
 
 `npm run evaluate:participation`은 같은 11개 연속 다인 입력을 5개 모드에 재생하고 빈도, 기대/실제 발송 수, 판단 사유, 모델 호출 수와 로컬 p50/p95/최대 지연을 JSON으로 출력한다. 별도 `participation-replay` 시험의 85개 조합도 유지한다. 이름은 직접 호출이 되지 않는다. ALWAYS는 전용 채널의 유효한 사람 입력에 답하는 명시적 계약이므로 이름이나 사람 답글에 대한 일반 응답을 직접 호출이나 선택적 모드의 금지 개입으로 세지 않는다. 외부 모델 품질·인터넷 응답 시간은 이 결정론적 모의 결과에 포함하지 않는다.
+
+`storage-recovery-integrated`은 동일 SQLite 형식(version 1)의 재오픈·반복 migrate가 기존 데이터와 미설정 LEGACY 참여 범위를 보존하는지 검사한다. 별도의 실제 디스크 백업 시험은 스냅샷 이후의 원문·기억·벡터·파일 삭제와 계정 해제를 최신 제한 이력으로 재적용한 뒤, 새 데이터 디렉터리의 재시작·색인 삭제·재구축·검색까지 검사한다. 임시 대화 원문은 백업에 들어가지 않는다. 이전 로컬 프로젝트 데이터의 import를 실행하는 절차가 아니다. 최신 제한 이력 파일을 분실하면 오래된 백업만으로 이후 삭제를 알아낼 수 없으므로 반드시 백업과 별도로 보존한다.
